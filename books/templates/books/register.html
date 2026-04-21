@@ -1,0 +1,102 @@
+{% extends 'books/base.html' %}
+
+{% block auth_content %}
+<style>
+  body { background: var(--cream); }
+  .auth-wrap { min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; }
+  .auth-left { background: var(--ink); display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 64px 48px; text-align: center; position: relative; overflow: hidden; }
+  .auth-left::before { content: ''; position: absolute; width: 400px; height: 400px; border-radius: 50%; border: 60px solid rgba(217,119,6,.08); top: -80px; right: -80px; }
+  .auth-logo { display: flex; align-items: center; gap: 12px; margin-bottom: 40px; }
+  .auth-logo-icon { width: 48px; height: 48px; background: var(--amber); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+  .auth-logo-text { font-family: 'Playfair Display', serif; font-size: 28px; font-weight: 700; color: white; }
+  .auth-logo-text span { color: var(--amber); }
+  .auth-headline { font-family: 'Playfair Display', serif; font-size: 32px; font-weight: 700; color: white; line-height: 1.3; margin-bottom: 12px; }
+  .auth-sub { font-size: 14px; color: rgba(255,255,255,.5); max-width: 300px; line-height: 1.7; }
+  .auth-right { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 48px 48px; overflow-y: auto; }
+  .auth-form-wrap { width: 100%; max-width: 400px; }
+  .auth-title { font-family: 'Playfair Display', serif; font-size: 26px; font-weight: 700; color: var(--ink); margin-bottom: 4px; }
+  .auth-desc { font-size: 13px; color: var(--ink-muted); margin-bottom: 28px; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .auth-form-group { margin-bottom: 16px; }
+  .auth-label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-soft); margin-bottom: 5px; }
+  .auth-input { width: 100%; padding: 10px 13px; border: 1.5px solid var(--border); border-radius: 8px; font-size: 14px; font-family: 'DM Sans', sans-serif; color: var(--ink); background: var(--card); transition: border-color .15s; outline: none; }
+  .auth-input:focus { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(217,119,6,.1); }
+  .auth-btn { width: 100%; padding: 12px; background: var(--amber); color: white; border: none; border-radius: 9px; font-size: 15px; font-weight: 700; font-family: 'DM Sans', sans-serif; cursor: pointer; transition: background .15s; margin-top: 6px; }
+  .auth-btn:hover { background: #B45309; }
+  .auth-link { text-align: center; margin-top: 20px; font-size: 13px; color: var(--ink-muted); }
+  .auth-link a { color: var(--amber); text-decoration: none; font-weight: 600; }
+  .field-error { font-size: 11px; color: var(--red); margin-top: 3px; }
+  @media(max-width:768px){ .auth-wrap{grid-template-columns:1fr;} .auth-left{display:none;} .auth-right{padding:32px 20px;} .form-row{grid-template-columns:1fr;} }
+</style>
+
+<div class="auth-wrap">
+  <div class="auth-left">
+    <div class="auth-logo">
+      <div class="auth-logo-icon">📚</div>
+      <span class="auth-logo-text">Read<span>Wise</span></span>
+    </div>
+    <div class="auth-headline">Start your reading journey today</div>
+    <div class="auth-sub">Join ReadWise and turn your PDF library into a structured, trackable reading experience.</div>
+  </div>
+
+  <div class="auth-right">
+    <div class="auth-form-wrap">
+      <div class="auth-title">Create your account</div>
+      <div class="auth-desc">Free forever. No credit card required.</div>
+
+      <form method="post">
+        {% csrf_token %}
+
+        <div class="form-row">
+          <div class="auth-form-group">
+            <label class="auth-label">First Name</label>
+            <input type="text" name="first_name" class="auth-input" placeholder="Ali" value="{{ form.first_name.value|default:'' }}" required />
+            {% for err in form.first_name.errors %}<div class="field-error">{{ err }}</div>{% endfor %}
+          </div>
+          <div class="auth-form-group">
+            <label class="auth-label">Last Name <span style="color:var(--ink-muted);">(opt.)</span></label>
+            <input type="text" name="last_name" class="auth-input" placeholder="Khan" value="{{ form.last_name.value|default:'' }}" />
+          </div>
+        </div>
+
+        <div class="auth-form-group">
+          <label class="auth-label">Email</label>
+          <input type="email" name="email" class="auth-input" placeholder="ali@example.com" value="{{ form.email.value|default:'' }}" required />
+          {% for err in form.email.errors %}<div class="field-error">{{ err }}</div>{% endfor %}
+        </div>
+
+        <div class="auth-form-group">
+          <label class="auth-label">Username</label>
+          <input type="text" name="username" class="auth-input" placeholder="readingali" value="{{ form.username.value|default:'' }}" autocomplete="username" required />
+          {% for err in form.username.errors %}<div class="field-error">{{ err }}</div>{% endfor %}
+        </div>
+
+        <div class="form-row">
+          <div class="auth-form-group">
+            <label class="auth-label">Password</label>
+            <input type="password" name="password1" class="auth-input" placeholder="••••••••" autocomplete="new-password" required />
+            {% for err in form.password1.errors %}<div class="field-error">{{ err }}</div>{% endfor %}
+          </div>
+          <div class="auth-form-group">
+            <label class="auth-label">Confirm Password</label>
+            <input type="password" name="password2" class="auth-input" placeholder="••••••••" autocomplete="new-password" required />
+            {% for err in form.password2.errors %}<div class="field-error">{{ err }}</div>{% endfor %}
+          </div>
+        </div>
+
+        {% if form.non_field_errors %}
+        <div style="background:var(--red-lt);border:1px solid #FECACA;border-radius:8px;padding:10px 14px;font-size:13px;color:var(--red);margin-bottom:12px;">
+          {% for err in form.non_field_errors %}{{ err }}{% endfor %}
+        </div>
+        {% endif %}
+
+        <button type="submit" class="auth-btn">Create Account →</button>
+      </form>
+
+      <div class="auth-link">
+        Already have an account? <a href="{% url 'books:login' %}">Sign in</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

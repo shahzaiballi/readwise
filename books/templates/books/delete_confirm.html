@@ -1,0 +1,33 @@
+{% extends 'books/base.html' %}
+
+{% block title %}Delete Book — ReadWise{% endblock %}
+{% block page_title %}Delete Book{% endblock %}
+{% block topbar_actions %}
+  <a href="{% url 'books:book_detail' book.pk %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</a>
+{% endblock %}
+
+{% block content %}
+<div style="max-width:480px;margin:0 auto;text-align:center;padding-top:40px;">
+  <div style="font-size:56px;margin-bottom:16px;">🗑️</div>
+  <h2 style="font-family:'Playfair Display',serif;font-size:24px;font-weight:700;color:var(--ink);margin-bottom:8px;">Delete this book?</h2>
+  <p class="text-soft" style="margin-bottom:6px;font-size:15px;">You're about to permanently delete:</p>
+  <div style="background:var(--cream-2);border-radius:10px;padding:16px;margin:16px 0 28px;border:1px solid var(--border);">
+    <div style="font-family:'Playfair Display',serif;font-size:18px;font-weight:600;color:var(--ink);">{{ book.title }}</div>
+    {% if book.author %}<div class="text-muted text-sm">by {{ book.author }}</div>{% endif %}
+    <div class="text-sm text-muted mt-2">{{ book.total_pages }} pages · {{ book.chapter_count }} chapters</div>
+  </div>
+  <p class="text-sm" style="color:var(--red);margin-bottom:28px;">
+    <i class="fa-solid fa-triangle-exclamation"></i>
+    This will also delete all reading progress and history for this book. This cannot be undone.
+  </p>
+  <div style="display:flex;gap:12px;justify-content:center;">
+    <a href="{% url 'books:book_detail' book.pk %}" class="btn btn-secondary btn-lg">Cancel</a>
+    <form method="post" style="display:inline;">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-danger btn-lg">
+        <i class="fa-solid fa-trash"></i> Yes, Delete
+      </button>
+    </form>
+  </div>
+</div>
+{% endblock %}

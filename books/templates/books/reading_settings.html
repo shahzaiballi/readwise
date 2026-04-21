@@ -1,0 +1,258 @@
+{% extends 'books/base.html' %}
+
+{% block title %}Reading Preferences — ReadWise{% endblock %}
+{% block page_title %}Reading Preferences{% endblock %}
+{% block topbar_actions %}
+  <a href="{% url 'books:dashboard' %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</a>
+{% endblock %}
+
+{% block extra_styles %}
+.settings-layout { display: grid; grid-template-columns: 1fr 300px; gap: 24px; align-items: start; max-width: 900px; }
+.mode-tabs { display: flex; gap: 0; background: var(--cream-2); border-radius: 10px; padding: 4px; margin-bottom: 24px; }
+.mode-tab { flex: 1; padding: 10px; text-align: center; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-muted); transition: all .15s; border: none; background: transparent; font-family: 'DM Sans', sans-serif; }
+.mode-tab.active { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+.setting-group { margin-bottom: 28px; }
+.setting-label { font-size: 14px; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+.setting-desc { font-size: 12px; color: var(--ink-muted); margin-bottom: 10px; }
+.range-input { width: 100%; -webkit-appearance: none; appearance: none; height: 6px; border-radius: 99px; background: var(--cream-2); outline: none; cursor: pointer; }
+.range-input::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--amber); cursor: pointer; border: 2px solid white; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+.range-value { font-family: 'Playfair Display', serif; font-size: 28px; font-weight: 700; color: var(--amber); }
+.range-unit { font-size: 14px; color: var(--ink-muted); font-family: 'DM Sans', sans-serif; font-weight: 400; }
+.preview-card { background: linear-gradient(135deg, var(--ink) 0%, #292524 100%); border-radius: var(--radius); padding: 24px; color: white; }
+.preview-title { font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: rgba(255,255,255,.5); margin-bottom: 16px; }
+.preview-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.08); font-size: 13px; }
+.preview-row:last-child { border-bottom: none; }
+.preview-row .lbl { color: rgba(255,255,255,.5); }
+.preview-row .val { font-weight: 600; color: white; }
+.hidden-field { display: none; }
+.pages-section { }
+.minutes-section { }
+@media(max-width:800px){ .settings-layout{grid-template-columns:1fr;} }
+{% endblock %}
+
+{% block content %}
+<div class="settings-layout">
+  <div>
+    <form method="post" id="settingsForm">
+      {% csrf_token %}
+      <!-- Hidden fields for mode radios -->
+      <input type="hidden" name="reading_mode" id="readingModeField" value="{{ form.instance.reading_mode|default:'pages' }}" />
+
+      <div class="card">
+        <div class="card-header"><span class="card-title">How do you measure your reading?</span></div>
+        <div class="card-body">
+
+          <!-- Mode tabs -->
+          <div class="mode-tabs">
+            <button type="button" class="mode-tab {% if form.instance.reading_mode != 'minutes' %}active{% endif %}" onclick="setMode('pages')" id="tabPages">
+              📄 Pages per Day
+            </button>
+            <button type="button" class="mode-tab {% if form.instance.reading_mode == 'minutes' %}active{% endif %}" onclick="setMode('minutes')" id="tabMinutes">
+              ⏱️ Minutes per Day
+            </button>
+          </div>
+
+          <!-- Pages mode -->
+          <div id="pagesSection" class="pages-section">
+            <div class="setting-group">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;">
+                <div>
+                  <div class="setting-label">Daily Page Goal</div>
+                  <div class="setting-desc">How many pages do you want to read every day?</div>
+                </div>
+                <div style="text-align:right;">
+                  <span class="range-value" id="pagesDisplay">{{ form.instance.daily_pages|default:20 }}</span>
+                  <span class="range-unit"> pages</span>
+                </div>
+              </div>
+              <input type="range" class="range-input" id="pagesSlider" min="1" max="200" value="{{ form.instance.daily_pages|default:20 }}" />
+              <input type="number" name="daily_pages" id="dailyPagesField" class="form-input mt-2" min="1" max="500" value="{{ form.instance.daily_pages|default:20 }}" />
+            </div>
+          </div>
+
+          <!-- Minutes mode -->
+          <div id="minutesSection" class="minutes-section" style="display:none;">
+            <div class="setting-group">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;">
+                <div>
+                  <div class="setting-label">Daily Reading Time</div>
+                  <div class="setting-desc">How many minutes do you plan to read each day?</div>
+                </div>
+                <div style="text-align:right;">
+                  <span class="range-value" id="minutesDisplay">{{ form.instance.daily_minutes|default:30 }}</span>
+                  <span class="range-unit"> min</span>
+                </div>
+              </div>
+              <input type="range" class="range-input" id="minutesSlider" min="5" max="240" value="{{ form.instance.daily_minutes|default:30 }}" />
+              <input type="number" name="daily_minutes" id="dailyMinutesField" class="form-input mt-2" min="5" max="480" value="{{ form.instance.daily_minutes|default:30 }}" />
+            </div>
+
+            <div class="setting-group">
+              <div class="setting-label">Reading Speed (Words Per Minute)</div>
+              <div class="setting-desc">Average is 200–250 WPM. Speed readers reach 400+.</div>
+              <div style="display:flex;gap:12px;align-items:center;margin-top:8px;">
+                <input type="number" name="reading_speed" class="form-input" style="max-width:120px;" min="50" max="1000" value="{{ form.instance.reading_speed|default:250 }}" />
+                <span class="text-sm text-muted">words/min</span>
+              </div>
+            </div>
+
+            <div class="setting-group">
+              <div class="setting-label">Words Per Page</div>
+              <div class="setting-desc">Most books have 200–300 words per page.</div>
+              <div style="display:flex;gap:12px;align-items:center;margin-top:8px;">
+                <input type="number" name="words_per_page" class="form-input" style="max-width:120px;" min="100" max="500" value="{{ form.instance.words_per_page|default:250 }}" />
+                <span class="text-sm text-muted">words/page</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hidden fields for unused mode (so form always has values) -->
+          <div class="hidden-field" id="hiddenPages">
+            <input type="hidden" name="daily_pages" value="{{ form.instance.daily_pages|default:20 }}" id="hiddenPagesVal" />
+          </div>
+          <div class="hidden-field" id="hiddenMinutes">
+            <input type="hidden" name="daily_minutes" value="{{ form.instance.daily_minutes|default:30 }}" id="hiddenMinutesVal" />
+            <input type="hidden" name="reading_speed" value="{{ form.instance.reading_speed|default:250 }}" />
+            <input type="hidden" name="words_per_page" value="{{ form.instance.words_per_page|default:250 }}" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card mt-4" style="margin-top:16px;">
+        <div class="card-header"><span class="card-title">Preferred Reading Time</span></div>
+        <div class="card-body">
+          <div class="setting-label">What time do you usually read?</div>
+          <div class="setting-desc" style="margin-bottom:12px;">This is just for your reference — we'll show it as a reminder on your dashboard.</div>
+          <input type="time" name="preferred_time" class="form-input" value="{{ form.instance.preferred_time|time:'H:i'|default:'20:00' }}" style="max-width:180px;" />
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-lg mt-4" style="margin-top:20px;width:100%;justify-content:center;">
+        <i class="fa-solid fa-check"></i> Save Preferences
+      </button>
+    </form>
+  </div>
+
+  <!-- Right: Preview -->
+  <div>
+    <div class="preview-card">
+      <div class="preview-title">📋 Schedule Preview</div>
+      <div class="preview-row">
+        <span class="lbl">Daily goal</span>
+        <span class="val" id="previewGoal">— pages</span>
+      </div>
+      <div class="preview-row">
+        <span class="lbl">100-page book</span>
+        <span class="val" id="preview100">— days</span>
+      </div>
+      <div class="preview-row">
+        <span class="lbl">300-page book</span>
+        <span class="val" id="preview300">— days</span>
+      </div>
+      <div class="preview-row">
+        <span class="lbl">500-page book</span>
+        <span class="val" id="preview500">— days</span>
+      </div>
+    </div>
+
+    <div class="card mt-4" style="margin-top:16px;">
+      <div class="card-body">
+        <div style="font-size:13px;font-weight:600;color:var(--ink);margin-bottom:10px;">📚 Recommended Goals</div>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <div style="background:var(--cream-2);border-radius:8px;padding:10px 12px;cursor:pointer;" onclick="setPages(10)">
+            <div class="text-sm font-semibold">Light reader · 10 pages/day</div>
+            <div class="text-xs text-muted">~15 min/day · Relaxed pace</div>
+          </div>
+          <div style="background:var(--cream-2);border-radius:8px;padding:10px 12px;cursor:pointer;" onclick="setPages(25)">
+            <div class="text-sm font-semibold">Steady reader · 25 pages/day</div>
+            <div class="text-xs text-muted">~30 min/day · Most popular</div>
+          </div>
+          <div style="background:var(--amber-lt);border-radius:8px;padding:10px 12px;cursor:pointer;" onclick="setPages(50)">
+            <div class="text-sm font-semibold">📖 Avid reader · 50 pages/day</div>
+            <div class="text-xs text-muted">~60 min/day · 1 book/week</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let currentMode = '{{ form.instance.reading_mode|default:"pages" }}';
+
+const pagesSlider = document.getElementById('pagesSlider');
+const pagesDisplay = document.getElementById('pagesDisplay');
+const dailyPagesField = document.getElementById('dailyPagesField');
+const minutesSlider = document.getElementById('minutesSlider');
+const minutesDisplay = document.getElementById('minutesDisplay');
+const dailyMinutesField = document.getElementById('dailyMinutesField');
+
+function setMode(mode) {
+  currentMode = mode;
+  document.getElementById('readingModeField').value = mode;
+
+  if (mode === 'pages') {
+    document.getElementById('pagesSection').style.display = '';
+    document.getElementById('minutesSection').style.display = 'none';
+    document.getElementById('hiddenMinutes').innerHTML = `<input type="hidden" name="daily_minutes" value="${dailyMinutesField?.value||30}"><input type="hidden" name="reading_speed" value="250"><input type="hidden" name="words_per_page" value="250">`;
+    document.getElementById('tabPages').classList.add('active');
+    document.getElementById('tabMinutes').classList.remove('active');
+  } else {
+    document.getElementById('pagesSection').style.display = 'none';
+    document.getElementById('minutesSection').style.display = '';
+    document.getElementById('hiddenPages').innerHTML = `<input type="hidden" name="daily_pages" value="${dailyPagesField?.value||20}">`;
+    document.getElementById('tabPages').classList.remove('active');
+    document.getElementById('tabMinutes').classList.add('active');
+  }
+  updatePreview();
+}
+
+function updatePreview() {
+  let pagesPerDay = 20;
+  if (currentMode === 'pages') {
+    pagesPerDay = parseInt(pagesSlider.value) || 20;
+  } else {
+    const mins = parseInt(minutesSlider.value) || 30;
+    const wpm = 250;
+    const wpp = 250;
+    pagesPerDay = Math.max(1, Math.round((mins * wpm) / wpp));
+  }
+  document.getElementById('previewGoal').textContent = pagesPerDay + ' pages';
+  document.getElementById('preview100').textContent = Math.ceil(100 / pagesPerDay) + ' days';
+  document.getElementById('preview300').textContent = Math.ceil(300 / pagesPerDay) + ' days';
+  document.getElementById('preview500').textContent = Math.ceil(500 / pagesPerDay) + ' days';
+}
+
+pagesSlider.addEventListener('input', () => {
+  pagesDisplay.textContent = pagesSlider.value;
+  dailyPagesField.value = pagesSlider.value;
+  updatePreview();
+});
+
+dailyPagesField.addEventListener('input', () => {
+  pagesSlider.value = dailyPagesField.value;
+  pagesDisplay.textContent = dailyPagesField.value;
+  updatePreview();
+});
+
+minutesSlider.addEventListener('input', () => {
+  minutesDisplay.textContent = minutesSlider.value;
+  if (dailyMinutesField) dailyMinutesField.value = minutesSlider.value;
+  updatePreview();
+});
+
+function setPages(n) {
+  setMode('pages');
+  pagesSlider.value = n;
+  dailyPagesField.value = n;
+  pagesDisplay.textContent = n;
+  updatePreview();
+}
+
+// Init
+setMode(currentMode);
+</script>
+{% endblock %}

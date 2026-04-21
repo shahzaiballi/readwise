@@ -1,0 +1,182 @@
+{% extends 'books/base.html' %}
+
+{% block title %}Upload Book — ReadWise{% endblock %}
+{% block page_title %}Upload Book{% endblock %}
+{% block topbar_actions %}
+  <a href="{% url 'books:dashboard' %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</a>
+{% endblock %}
+
+{% block extra_styles %}
+.upload-layout { display: grid; grid-template-columns: 1fr 320px; gap: 32px; align-items: start; }
+.drop-zone { border: 2px dashed var(--border); border-radius: 14px; padding: 48px 32px; text-align: center; cursor: pointer; transition: all .2s; background: var(--cream); }
+.drop-zone:hover, .drop-zone.drag-over { border-color: var(--amber); background: #FFFBEB; }
+.drop-icon { font-size: 48px; margin-bottom: 16px; }
+.drop-title { font-family: 'Playfair Display', serif; font-size: 18px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+.drop-sub { font-size: 13px; color: var(--ink-muted); margin-bottom: 20px; }
+.file-selected { display: none; background: var(--green-lt); border-color: var(--green); border-radius: 10px; padding: 14px 16px; text-align: left; align-items: center; gap: 12px; }
+.file-selected.show { display: flex; }
+.file-icon { font-size: 24px; flex-shrink: 0; }
+.file-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.file-size { font-size: 11px; color: var(--ink-muted); }
+.ai-feature { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.ai-feature:last-child { border-bottom: none; }
+.ai-feature-icon { width: 36px; height: 36px; border-radius: 8px; background: var(--amber-lt); display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; }
+.ai-feature-text .title { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
+.ai-feature-text .desc { font-size: 12px; color: var(--ink-muted); line-height: 1.5; }
+@media(max-width:800px){ .upload-layout{grid-template-columns:1fr;} }
+{% endblock %}
+
+{% block content %}
+<div class="upload-layout">
+  <div>
+    <form method="post" enctype="multipart/form-data" id="uploadForm">
+      {% csrf_token %}
+
+      <!-- Drop Zone -->
+      <div class="drop-zone" id="dropZone" onclick="document.getElementById('pdf-file-input').click()">
+        <div class="drop-icon">📄</div>
+        <div class="drop-title">Drop your PDF here</div>
+        <div class="drop-sub">or click to browse — max 50 MB</div>
+        <span class="btn btn-secondary">Choose PDF File</span>
+        {{ form.file }}
+      </div>
+
+      <!-- File selected indicator -->
+      <div class="file-selected" id="fileSelected">
+        <span class="file-icon">📘</span>
+        <div>
+          <div class="file-name" id="fileName">—</div>
+          <div class="file-size" id="fileSize">—</div>
+        </div>
+        <span class="badge badge-green" style="margin-left:auto;">Selected</span>
+      </div>
+
+      {% if form.file.errors %}
+      <div class="form-error mt-2">{{ form.file.errors.0 }}</div>
+      {% endif %}
+
+      <div class="card mt-4" style="margin-top:24px;">
+        <div class="card-body">
+          <!-- Title -->
+          <div class="form-group">
+            <label class="form-label">Book Title <span style="color:var(--red);">*</span></label>
+            {{ form.title }}
+            {% if form.title.errors %}<div class="form-error">{{ form.title.errors.0 }}</div>{% endif %}
+          </div>
+
+          <!-- Author -->
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">Author <span class="text-muted">(optional)</span></label>
+            {{ form.author }}
+            {% if form.author.errors %}<div class="form-error">{{ form.author.errors.0 }}</div>{% endif %}
+          </div>
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-lg mt-4" id="submitBtn" style="width:100%;justify-content:center;" disabled>
+        <i class="fa-solid fa-wand-magic-sparkles"></i> Upload &amp; Analyse Chapters
+      </button>
+      <p class="form-hint" style="text-align:center;margin-top:8px;">AI will automatically detect chapters from your PDF</p>
+    </form>
+  </div>
+
+  <!-- Right panel: Info -->
+  <div>
+    <div class="card">
+      <div class="card-header" style="padding-bottom:4px;">
+        <span class="card-title">✨ What happens next</span>
+      </div>
+      <div class="card-body">
+        <div class="ai-feature">
+          <div class="ai-feature-icon">🤖</div>
+          <div class="ai-feature-text">
+            <div class="title">AI Chapter Detection</div>
+            <div class="desc">Claude reads your PDF and identifies chapters from the Table of Contents or headings.</div>
+          </div>
+        </div>
+        <div class="ai-feature">
+          <div class="ai-feature-icon">📅</div>
+          <div class="ai-feature-text">
+            <div class="title">Personalised Schedule</div>
+            <div class="desc">Based on your daily page goal, we calculate exactly when you'll finish the book.</div>
+          </div>
+        </div>
+        <div class="ai-feature">
+          <div class="ai-feature-icon">📊</div>
+          <div class="ai-feature-text">
+            <div class="title">Daily Progress Tracking</div>
+            <div class="desc">Log your reading every day to stay on track and see your streak grow.</div>
+          </div>
+        </div>
+        <div class="ai-feature">
+          <div class="ai-feature-icon">🏁</div>
+          <div class="ai-feature-text">
+            <div class="title">Chapter-by-Chapter View</div>
+            <div class="desc">See which chapters you've completed, which you're reading now, and what's ahead.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mt-4" style="margin-top:16px;">
+      <div class="card-body">
+        <div style="font-size:13px;font-weight:600;color:var(--ink);margin-bottom:8px;">📌 Tips</div>
+        <ul style="list-style:none;display:flex;flex-direction:column;gap:8px;">
+          <li class="text-sm text-soft">• Make sure your PDF has searchable text (not just scanned images) for best chapter detection.</li>
+          <li class="text-sm text-soft">• Books with a Table of Contents page work best.</li>
+          <li class="text-sm text-soft">• Processing usually takes 10–30 seconds.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const input = document.getElementById('pdf-file-input');
+const dropZone = document.getElementById('dropZone');
+const fileSelected = document.getElementById('fileSelected');
+const fileName = document.getElementById('fileName');
+const fileSize = document.getElementById('fileSize');
+const submitBtn = document.getElementById('submitBtn');
+
+function formatBytes(bytes) {
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function onFileChosen(file) {
+  if (!file) return;
+  fileName.textContent = file.name;
+  fileSize.textContent = formatBytes(file.size);
+  fileSelected.classList.add('show');
+  submitBtn.disabled = false;
+  submitBtn.style.opacity = '1';
+}
+
+input.addEventListener('change', () => {
+  if (input.files[0]) onFileChosen(input.files[0]);
+});
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file && file.type === 'application/pdf') {
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    onFileChosen(file);
+  }
+});
+
+document.getElementById('uploadForm').addEventListener('submit', () => {
+  submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Uploading…';
+  submitBtn.disabled = true;
+});
+</script>
+{% endblock %}

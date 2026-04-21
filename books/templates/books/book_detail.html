@@ -1,0 +1,324 @@
+{% extends 'books/base.html' %}
+
+{% block title %}{{ book.title }} — ReadWise{% endblock %}
+{% block page_title %}{{ book.title|truncatechars:40 }}{% endblock %}
+{% block topbar_actions %}
+<div class="flex gap-2 items-center">
+  <a href="{% url 'books:dashboard' %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</a>
+  <a href="{% url 'books:delete_book' book.pk %}" class="btn btn-danger btn-sm"><i class="fa-solid fa-trash"></i></a>
+</div>
+{% endblock %}
+
+{% block extra_styles %}
+.detail-layout { display: grid; grid-template-columns: 1fr 300px; gap: 24px; align-items: start; }
+.book-hero { background: linear-gradient(135deg, var(--ink) 0%, #292524 100%); border-radius: var(--radius); padding: 32px; color: white; margin-bottom: 24px; position: relative; overflow: hidden; }
+.book-hero::after { content: '📚'; position: absolute; right: 24px; top: 50%; transform: translateY(-50%); font-size: 72px; opacity: .12; pointer-events: none; }
+.hero-status { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.hero-title { font-family: 'Playfair Display', serif; font-size: 26px; font-weight: 700; line-height: 1.25; margin-bottom: 6px; }
+.hero-author { font-size: 14px; color: rgba(255,255,255,.6); margin-bottom: 20px; }
+.hero-meta { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.hero-meta-item { display: flex; align-items: center; gap: 6px; font-size: 13px; color: rgba(255,255,255,.75); }
+.hero-meta-item i { font-size: 12px; color: var(--amber); }
+.processing-card { background: linear-gradient(135deg, #FFFBEB, #FEF9C3); border: 1px solid #FDE68A; border-radius: var(--radius); padding: 48px 32px; text-align: center; }
+.pulse-ring { width: 64px; height: 64px; border-radius: 50%; border: 3px solid var(--amber); border-top-color: transparent; animation: spin 1s linear infinite; margin: 0 auto 20px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.schedule-card { background: linear-gradient(135deg, #FFFBEB, #FEF3C7); border: 1px solid #FDE68A; border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
+.schedule-title { font-size: 11px; font-weight: 600; letter-spacing:.8px; text-transform:uppercase; color: var(--amber-dk); margin-bottom: 12px; display: flex; align-items: center; gap: 6px; }
+.schedule-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid rgba(217,119,6,.15); font-size: 13px; }
+.schedule-row:last-child { border-bottom: none; }
+.schedule-row .label { color: var(--ink-soft); }
+.schedule-row .value { font-weight: 600; color: var(--ink); }
+.today-hero { background: linear-gradient(135deg, var(--amber), #F59E0B); border-radius: var(--radius); padding: 22px 24px; color: white; margin-bottom: 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; box-shadow: 0 4px 20px rgba(217,119,6,.3); }
+.today-hero-done { background: linear-gradient(135deg, var(--green), #059669); box-shadow: 0 4px 20px rgba(6,95,70,.25); }
+.today-label { font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; opacity: .85; }
+.today-pages { font-family: 'Playfair Display', serif; font-size: 22px; font-weight: 700; margin-top: 4px; }
+.today-sub { font-size: 12px; opacity: .8; margin-top: 2px; }
+.chapter-item { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.chapter-item:last-child { border-bottom: none; }
+.chapter-num { width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; }
+.chapter-num.completed { background: var(--green-lt); color: var(--green); }
+.chapter-num.in_progress { background: var(--amber-lt); color: var(--amber-dk); }
+.chapter-num.unread { background: var(--cream-2); color: var(--ink-muted); }
+.chapter-info { flex: 1; min-width: 0; }
+.chapter-title { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chapter-pages { font-size: 11px; color: var(--ink-muted); margin-top: 1px; }
+.chapter-badge { flex-shrink: 0; }
+.log-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.log-row:last-child { border-bottom: none; }
+.log-date { font-weight: 600; color: var(--ink); white-space: nowrap; min-width: 70px; }
+.log-pages { flex: 1; color: var(--ink-soft); }
+.log-count { background: var(--cream-2); border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 600; color: var(--ink); }
+@media(max-width:860px){ .detail-layout{grid-template-columns:1fr;} }
+{% endblock %}
+
+{% block content %}
+
+<!-- Hero Banner -->
+<div class="book-hero">
+  <div class="hero-status">
+    {% if book.status == 'ready' %}
+      <span class="badge badge-green">✓ Ready</span>
+    {% elif book.status == 'processing' %}
+      <span class="badge badge-amber">⏳ Processing</span>
+    {% else %}
+      <span class="badge badge-red">✕ Error</span>
+    {% endif %}
+    {% if book.author %}<span style="font-size:12px;color:rgba(255,255,255,.5);">•</span>{% endif %}
+  </div>
+  <div class="hero-title">{{ book.title }}</div>
+  {% if book.author %}<div class="hero-author">by {{ book.author }}</div>{% endif %}
+  <div class="hero-meta">
+    <span class="hero-meta-item"><i class="fa-solid fa-file-pdf"></i> {{ book.total_pages }} pages</span>
+    <span class="hero-meta-item"><i class="fa-solid fa-bookmark"></i> {{ book.chapter_count }} chapters</span>
+    {% if progress %}
+    <span class="hero-meta-item"><i class="fa-solid fa-chart-pie"></i> {{ progress.percentage }}% read</span>
+    {% endif %}
+    <span class="hero-meta-item"><i class="fa-regular fa-calendar"></i> Added {{ book.uploaded_at|date:"M d, Y" }}</span>
+  </div>
+</div>
+
+{% if book.status == 'processing' %}
+<!-- Processing State -->
+<div class="processing-card">
+  <div class="pulse-ring"></div>
+  <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:600;margin-bottom:8px;">Analysing your book…</div>
+  <div class="text-sm text-muted" style="max-width:360px;margin:0 auto;">Claude AI is reading through your PDF to identify chapters and structure. This usually takes 15–30 seconds.</div>
+  <div style="margin-top:24px;">
+    <div class="progress-bar-wrap" style="max-width:300px;margin:0 auto;height:4px;">
+      <div class="progress-bar-fill" id="analyseBar" style="width:5%;transition:width 1s ease;"></div>
+    </div>
+  </div>
+</div>
+
+{% elif book.status == 'error' %}
+<div class="card">
+  <div class="card-body" style="text-align:center;padding:48px 32px;">
+    <div style="font-size:40px;margin-bottom:12px;">⚠️</div>
+    <div style="font-family:'Playfair Display',serif;font-size:18px;font-weight:600;margin-bottom:8px;">Processing Failed</div>
+    <div class="text-sm text-muted">{{ book.error_message }}</div>
+    <a href="{% url 'books:delete_book' book.pk %}" class="btn btn-danger mt-4">Delete &amp; Try Again</a>
+  </div>
+</div>
+
+{% else %}
+<!-- Ready state -->
+
+<!-- Today's reading chunk -->
+{% if progress and not progress.is_completed %}
+<div class="today-hero">
+  <div>
+    <div class="today-label">📖 Today's Reading Target</div>
+    <div class="today-pages">Pages {{ today_chunk.start }} – {{ today_chunk.end }}</div>
+    <div class="today-sub">{{ today_chunk.pages }} pages · ~{{ pages_per_day }} pages/day goal</div>
+  </div>
+  {% if today_log %}
+  <span class="badge" style="background:rgba(255,255,255,.25);color:white;font-size:13px;padding:8px 16px;">✅ Done today!</span>
+  {% else %}
+  <a href="{% url 'books:log_progress' book.pk %}" class="btn" style="background:white;color:var(--amber-dk);font-weight:700;">
+    Log Progress
+  </a>
+  {% endif %}
+</div>
+{% elif progress and progress.is_completed %}
+<div class="today-hero today-hero-done">
+  <div>
+    <div class="today-label">🎉 Book Completed!</div>
+    <div class="today-pages">{{ book.total_pages }} pages finished</div>
+    <div class="today-sub">Completed {{ progress.completed_at|date:"M d, Y" }}</div>
+  </div>
+  <span class="badge" style="background:rgba(255,255,255,.25);color:white;font-size:22px;padding:8px;">🏆</span>
+</div>
+{% endif %}
+
+<div class="detail-layout">
+  <!-- Left column -->
+  <div>
+    <!-- Progress Card -->
+    {% if progress %}
+    <div class="card mb-4" style="margin-bottom:20px;">
+      <div class="card-header"><span class="card-title">Reading Progress</span></div>
+      <div class="card-body">
+        <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--ink-muted);margin-bottom:8px;">
+          <span>Page {{ progress.current_page }} of {{ book.total_pages }}</span>
+          <span style="font-weight:700;color:var(--ink);">{{ progress.percentage }}%</span>
+        </div>
+        <div class="progress-bar-wrap" style="height:12px;">
+          <div class="progress-bar-fill" style="width:{{ progress.percentage }}%"></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:20px;text-align:center;">
+          <div>
+            <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:700;color:var(--ink);">{{ progress.pages_remaining }}</div>
+            <div class="text-xs text-muted">Pages Left</div>
+          </div>
+          <div>
+            <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:700;color:var(--ink);">{% if days_remaining %}{{ days_remaining }}{% else %}—{% endif %}</div>
+            <div class="text-xs text-muted">Days Left</div>
+          </div>
+          <div>
+            <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:700;color:var(--ink);">{{ pages_per_day }}</div>
+            <div class="text-xs text-muted">Pages/Day</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Reading Chart -->
+    <div class="card mb-4" style="margin-bottom:20px;">
+      <div class="card-header"><span class="card-title">Reading Activity (Last 30 Days)</span></div>
+      <div class="card-body">
+        <canvas id="readingChart" height="120"></canvas>
+      </div>
+    </div>
+
+    <!-- Chapters -->
+    <div class="card">
+      <div class="card-header"><span class="card-title">Chapters</span> <span class="badge badge-gray">{{ book.chapter_count }}</span></div>
+      <div class="card-body">
+        {% if chapters_with_status %}
+          {% for item in chapters_with_status %}
+          <div class="chapter-item">
+            <div class="chapter-num {{ item.status }}">{{ item.chapter.chapter_number }}</div>
+            <div class="chapter-info">
+              <div class="chapter-title">{{ item.chapter.title }}</div>
+              <div class="chapter-pages">Pages {{ item.chapter.start_page }}–{{ item.chapter.end_page }} · {{ item.chapter.page_count }} pages</div>
+            </div>
+            <div class="chapter-badge">
+              {% if item.status == 'completed' %}
+                <span class="badge badge-green">✓ Done</span>
+              {% elif item.status == 'in_progress' %}
+                <span class="badge badge-amber">Reading</span>
+              {% else %}
+                <span class="badge badge-gray">Upcoming</span>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        {% else %}
+          <div class="text-sm text-muted" style="padding:20px 0;text-align:center;">No chapters detected yet.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Right column -->
+  <div>
+    <!-- Schedule Card -->
+    <div class="schedule-card">
+      <div class="schedule-title"><i class="fa-solid fa-calendar-days"></i> Reading Schedule</div>
+      <div class="schedule-row">
+        <span class="label">Daily goal</span>
+        <span class="value">{{ pages_per_day }} pages</span>
+      </div>
+      <div class="schedule-row">
+        <span class="label">Pages remaining</span>
+        <span class="value">{% if progress %}{{ progress.pages_remaining }}{% else %}{{ book.total_pages }}{% endif %}</span>
+      </div>
+      <div class="schedule-row">
+        <span class="label">Days remaining</span>
+        <span class="value">{% if days_remaining %}{{ days_remaining }} day{{ days_remaining|pluralize }}{% else %}—{% endif %}</span>
+      </div>
+      <div class="schedule-row">
+        <span class="label">Expected finish</span>
+        <span class="value">{% if expected_end %}{{ expected_end|date:"M d, Y" }}{% else %}—{% endif %}</span>
+      </div>
+      <div class="schedule-row">
+        <span class="label">Started</span>
+        <span class="value">{% if progress %}{{ progress.started_at|date:"M d, Y" }}{% else %}—{% endif %}</span>
+      </div>
+    </div>
+
+    <!-- Log Progress CTA -->
+    {% if progress and not progress.is_completed %}
+    <a href="{% url 'books:log_progress' book.pk %}" class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:16px;">
+      <i class="fa-solid fa-pen"></i> Log Today's Reading
+    </a>
+    {% endif %}
+
+    <!-- Recent Logs -->
+    {% if logs %}
+    <div class="card">
+      <div class="card-header"><span class="card-title">Reading Log</span></div>
+      <div class="card-body">
+        {% for log in logs %}
+        <div class="log-row">
+          <span class="log-date">{{ log.date|date:"M d" }}</span>
+          <span class="log-pages">pp. {{ log.start_page }}–{{ log.end_page }}</span>
+          <span class="log-count">+{{ log.pages_read }}p</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    {% if not reading_settings %}
+    <div class="card mt-4" style="margin-top:16px;">
+      <div class="card-body" style="text-align:center;">
+        <div style="font-size:24px;margin-bottom:8px;">⚙️</div>
+        <div class="text-sm font-semibold" style="margin-bottom:4px;">Set reading preferences</div>
+        <div class="text-xs text-muted" style="margin-bottom:12px;">Configure daily reading goals to get a schedule.</div>
+        <a href="{% url 'books:reading_settings' %}" class="btn btn-primary btn-sm" style="width:100%;justify-content:center;">Configure</a>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+{% if book.status == 'processing' %}
+// Poll for status updates
+let progress = 5;
+const bar = document.getElementById('analyseBar');
+const tick = setInterval(() => {
+  progress = Math.min(progress + Math.random() * 8, 90);
+  if (bar) bar.style.width = progress + '%';
+}, 1200);
+
+async function pollStatus() {
+  try {
+    const res = await fetch("{% url 'books:check_book_status' book.pk %}");
+    const data = await res.json();
+    if (data.status === 'ready' || data.status === 'error') {
+      clearInterval(tick);
+      location.reload();
+    }
+  } catch(e) {}
+}
+setInterval(pollStatus, 4000);
+{% endif %}
+
+{% if book.status == 'ready' %}
+// Render reading activity chart
+const ctx = document.getElementById('readingChart');
+if (ctx) {
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: {{ chart_dates|safe }},
+      datasets: [{
+        label: 'Pages Read',
+        data: {{ chart_pages|safe }},
+        backgroundColor: 'rgba(217,119,6,.25)',
+        borderColor: 'rgba(217,119,6,.8)',
+        borderWidth: 1.5,
+        borderRadius: 4,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { maxTicksLimit: 8, font: { size: 10 } }, grid: { display: false } },
+        y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, grid: { color: 'rgba(0,0,0,.04)' } }
+      }
+    }
+  });
+}
+{% endif %}
+</script>
+{% endblock %}

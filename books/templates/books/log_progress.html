@@ -1,0 +1,204 @@
+{% extends 'books/base.html' %}
+
+{% block title %}Log Reading — {{ book.title }}{% endblock %}
+{% block page_title %}Log Today's Reading{% endblock %}
+{% block topbar_actions %}
+  <a href="{% url 'books:book_detail' book.pk %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-arrow-left"></i> Back to Book</a>
+{% endblock %}
+
+{% block extra_styles %}
+.log-layout { display: grid; grid-template-columns: 1fr 300px; gap: 24px; align-items: start; max-width: 900px; }
+.page-slider { width: 100%; -webkit-appearance: none; appearance: none; height: 6px; border-radius: 99px; background: var(--cream-2); outline: none; cursor: pointer; }
+.page-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--amber); cursor: pointer; border: 3px solid white; box-shadow: 0 2px 8px rgba(217,119,6,.4); }
+.page-slider::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--amber); cursor: pointer; border: 3px solid white; box-shadow: 0 2px 8px rgba(217,119,6,.4); }
+.page-display { text-align: center; font-family: 'Playfair Display', serif; font-size: 48px; font-weight: 700; color: var(--amber); line-height: 1; margin: 16px 0 4px; }
+.page-display-label { text-align: center; font-size: 12px; color: var(--ink-muted); margin-bottom: 20px; }
+.pages-earned { background: linear-gradient(135deg, #FFFBEB, #FEF3C7); border: 1px solid #FDE68A; border-radius: 10px; padding: 16px; text-align: center; margin: 16px 0; }
+.pages-earned-num { font-family: 'Playfair Display', serif; font-size: 32px; font-weight: 700; color: var(--amber-dk); }
+.pages-earned-label { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+.target-range { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-muted); margin-bottom: 6px; }
+.target-highlight { background: var(--green-lt); border: 1px solid #A7F3D0; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--green); font-weight: 500; }
+.info-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.info-row:last-child { border-bottom: none; }
+.already-logged { background: linear-gradient(135deg, #ECFDF5, #D1FAE5); border: 1px solid #A7F3D0; border-radius: 12px; padding: 20px; text-align: center; }
+@media(max-width:800px){ .log-layout{grid-template-columns:1fr;} }
+{% endblock %}
+
+{% block content %}
+<div class="log-layout">
+  <div>
+    {% if today_log %}
+    <!-- Already logged today -->
+    <div class="card">
+      <div class="card-body">
+        <div class="already-logged">
+          <div style="font-size:40px;margin-bottom:12px;">✅</div>
+          <div style="font-family:'Playfair Display',serif;font-size:18px;font-weight:600;margin-bottom:6px;">Reading logged for today!</div>
+          <div class="text-sm text-muted" style="margin-bottom:16px;">
+            You read pages {{ today_log.start_page }}–{{ today_log.end_page }} ({{ today_log.pages_read }} pages).
+          </div>
+          <a href="{% url 'books:book_detail' book.pk %}" class="btn btn-primary">Back to Book</a>
+        </div>
+        <div class="divider"></div>
+        <div style="font-size:13px;font-weight:600;color:var(--ink-soft);margin-bottom:4px;">Want to update today's log?</div>
+        <div class="text-xs text-muted" style="margin-bottom:16px;">You can still adjust how far you read today.</div>
+      </div>
+    </div>
+    {% endif %}
+
+    <form method="post" id="logForm">
+      {% csrf_token %}
+
+      <div class="card">
+        <div class="card-header"><span class="card-title">Where did you stop reading?</span></div>
+        <div class="card-body">
+
+          <!-- Target highlight -->
+          <div class="target-highlight">
+            <i class="fa-solid fa-bullseye" style="font-size:14px;"></i>
+            Today's target: pages <strong>{{ today_start }}</strong> → <strong>{{ today_end }}</strong>
+            ({{ pages_per_day }} pages)
+          </div>
+
+          <!-- Big page number display -->
+          <div class="page-display" id="pageDisplay">{{ today_end }}</div>
+          <div class="page-display-label">End page</div>
+
+          <!-- Slider -->
+          <input
+            type="range"
+            class="page-slider"
+            id="pageSlider"
+            name="end_page"
+            min="{{ progress.current_page }}"
+            max="{{ book.total_pages }}"
+            value="{{ today_end }}"
+            step="1"
+          />
+
+          <div class="target-range">
+            <span>p. {{ progress.current_page }} (current)</span>
+            <span>p. {{ book.total_pages }} (end)</span>
+          </div>
+
+          <!-- Pages earned -->
+          <div class="pages-earned">
+            <div class="pages-earned-num" id="pagesEarned">—</div>
+            <div class="pages-earned-label">pages read today</div>
+          </div>
+
+          <!-- Manual input -->
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">Or type the page number exactly:</label>
+            <input type="number"
+              class="form-input"
+              id="pageInput"
+              min="{{ progress.current_page }}"
+              max="{{ book.total_pages }}"
+              value="{{ today_end }}"
+              placeholder="e.g. {{ today_end }}"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Notes -->
+      <div class="card mt-4" style="margin-top:16px;">
+        <div class="card-header"><span class="card-title">Reading Notes <span class="text-muted">(optional)</span></span></div>
+        <div class="card-body">
+          <textarea
+            name="notes"
+            class="form-input"
+            rows="3"
+            placeholder="Any thoughts, quotes, or takeaways from today's reading…"
+            style="resize:vertical;"
+          >{% if today_log %}{{ today_log.notes }}{% endif %}</textarea>
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-lg mt-4" id="submitBtn" style="width:100%;justify-content:center;margin-top:20px;">
+        <i class="fa-solid fa-check"></i> Save Reading Log
+      </button>
+    </form>
+  </div>
+
+  <!-- Right panel -->
+  <div>
+    <div class="card">
+      <div class="card-header"><span class="card-title">Book Progress</span></div>
+      <div class="card-body">
+        <div class="info-row">
+          <span class="text-soft">Title</span>
+          <span class="font-semibold" style="max-width:160px;text-align:right;font-size:13px;">{{ book.title|truncatechars:35 }}</span>
+        </div>
+        <div class="info-row">
+          <span class="text-soft">Total pages</span>
+          <span class="font-semibold">{{ book.total_pages }}</span>
+        </div>
+        <div class="info-row">
+          <span class="text-soft">Currently at</span>
+          <span class="font-semibold">Page {{ progress.current_page }}</span>
+        </div>
+        <div class="info-row">
+          <span class="text-soft">Pages read</span>
+          <span class="font-semibold">{{ progress.current_page }}</span>
+        </div>
+        <div class="info-row">
+          <span class="text-soft">Pages left</span>
+          <span class="font-semibold">{{ progress.pages_remaining }}</span>
+        </div>
+        <div class="mt-2" style="margin-top:12px;">
+          <div style="font-size:12px;color:var(--ink-muted);margin-bottom:6px;text-align:right;">{{ progress.percentage }}%</div>
+          <div class="progress-bar-wrap">
+            <div class="progress-bar-fill" id="progressFill" style="width:{{ progress.percentage }}%"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mt-4" style="margin-top:16px;">
+      <div class="card-body">
+        <div style="font-size:13px;font-weight:600;color:var(--ink);margin-bottom:8px;">💡 How it works</div>
+        <div class="text-sm text-muted" style="line-height:1.7;">
+          Move the slider to the last page you read today. The app will update your progress and calculate a new schedule automatically.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const slider = document.getElementById('pageSlider');
+const display = document.getElementById('pageDisplay');
+const input = document.getElementById('pageInput');
+const pagesEarned = document.getElementById('pagesEarned');
+const progressFill = document.getElementById('progressFill');
+const currentPage = {{ progress.current_page }};
+const totalPages = {{ book.total_pages }};
+
+function update(val) {
+  val = Math.max(currentPage, Math.min(parseInt(val) || currentPage, totalPages));
+  slider.value = val;
+  input.value = val;
+  display.textContent = val;
+  const earned = val - currentPage;
+  pagesEarned.textContent = earned > 0 ? '+' + earned : '0';
+  const pct = (val / totalPages * 100).toFixed(1);
+  progressFill.style.width = pct + '%';
+}
+
+slider.addEventListener('input', () => update(slider.value));
+input.addEventListener('input', () => update(input.value));
+input.addEventListener('blur', () => update(input.value));
+
+// Sync hidden field
+document.getElementById('logForm').addEventListener('submit', (e) => {
+  slider.value = input.value; // ensure slider value is submitted
+});
+
+update(slider.value);
+</script>
+{% endblock %}

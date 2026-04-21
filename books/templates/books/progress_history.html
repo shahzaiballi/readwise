@@ -1,0 +1,231 @@
+{% extends 'books/base.html' %}
+
+{% block title %}Reading History — ReadWise{% endblock %}
+{% block page_title %}My Progress{% endblock %}
+{% block topbar_actions %}
+  <a href="{% url 'books:dashboard' %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</a>
+{% endblock %}
+
+{% block extra_styles %}
+.history-layout { display: grid; grid-template-columns: 1fr 280px; gap: 24px; align-items: start; }
+.chart-card { margin-bottom: 24px; }
+.log-table { width: 100%; border-collapse: collapse; }
+.log-table th { padding: 10px 14px; text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--ink-muted); border-bottom: 2px solid var(--border); }
+.log-table td { padding: 12px 14px; font-size: 13px; color: var(--ink); border-bottom: 1px solid var(--border); vertical-align: middle; }
+.log-table tr:last-child td { border-bottom: none; }
+.log-table tr:hover td { background: var(--cream); }
+.book-pill { display: inline-flex; align-items: center; gap: 6px; background: var(--cream-2); border-radius: 6px; padding: 3px 10px; font-size: 12px; font-weight: 500; color: var(--ink); max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pages-bar { display: flex; align-items: center; gap: 8px; }
+.pages-bar-inner { flex: 1; height: 5px; background: var(--cream-2); border-radius: 99px; overflow: hidden; max-width: 80px; }
+.pages-bar-fill { height: 100%; background: var(--amber); border-radius: 99px; }
+.streak-display { text-align: center; padding: 32px 24px; background: linear-gradient(135deg, var(--ink), #292524); border-radius: var(--radius); color: white; }
+.streak-num { font-family: 'Playfair Display', serif; font-size: 56px; font-weight: 700; color: var(--amber); line-height: 1; }
+.streak-label { font-size: 14px; color: rgba(255,255,255,.6); margin-top: 6px; }
+.streak-icon { font-size: 32px; margin-bottom: 8px; }
+.mini-stat { display: flex; flex-direction: column; align-items: center; padding: 16px; flex: 1; }
+.mini-stat-val { font-family: 'Playfair Display', serif; font-size: 22px; font-weight: 700; color: var(--ink); }
+.mini-stat-lbl { font-size: 11px; color: var(--ink-muted); text-align: center; margin-top: 3px; }
+@media(max-width:860px){ .history-layout{grid-template-columns:1fr;} }
+{% endblock %}
+
+{% block content %}
+
+<!-- Summary stats -->
+<div style="display:flex;gap:16px;margin-bottom:24px;flex-wrap:wrap;">
+  <div class="stat-card" style="flex:1;min-width:140px;">
+    <div class="stat-icon amber">📄</div>
+    <div>
+      <div class="stat-value">{{ total_pages_read }}</div>
+      <div class="stat-label">Total Pages Read</div>
+    </div>
+  </div>
+  <div class="stat-card" style="flex:1;min-width:140px;">
+    <div class="stat-icon green">📅</div>
+    <div>
+      <div class="stat-value">{{ weekly_pages }}</div>
+      <div class="stat-label">Pages This Week</div>
+    </div>
+  </div>
+  <div class="stat-card" style="flex:1;min-width:140px;">
+    <div class="stat-icon red">🔥</div>
+    <div>
+      <div class="stat-value">{{ streak }}</div>
+      <div class="stat-label">Day Streak</div>
+    </div>
+  </div>
+  <div class="stat-card" style="flex:1;min-width:140px;">
+    <div class="stat-icon blue">📝</div>
+    <div>
+      <div class="stat-value">{{ logs.count }}</div>
+      <div class="stat-label">Sessions Logged</div>
+    </div>
+  </div>
+</div>
+
+<div class="history-layout">
+  <!-- Left -->
+  <div>
+    <!-- Chart -->
+    <div class="card chart-card">
+      <div class="card-header"><span class="card-title">Pages Read — Last 30 Days</span></div>
+      <div class="card-body">
+        <canvas id="historyChart" height="130"></canvas>
+      </div>
+    </div>
+
+    <!-- Log table -->
+    <div class="card">
+      <div class="card-header"><span class="card-title">Reading Log</span></div>
+      {% if logs %}
+      <div style="overflow-x:auto;">
+        <table class="log-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Book</th>
+              <th>Pages</th>
+              <th>Range</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in logs %}
+            <tr>
+              <td>
+                <div style="font-weight:600;">{{ log.date|date:"M d, Y" }}</div>
+                <div class="text-xs text-muted">{{ log.date|date:"l" }}</div>
+              </td>
+              <td>
+                <a href="{% url 'books:book_detail' log.book.pk %}" class="book-pill" style="text-decoration:none;">
+                  📖 {{ log.book.title|truncatechars:25 }}
+                </a>
+              </td>
+              <td>
+                <div class="pages-bar">
+                  <span style="font-weight:600;min-width:28px;">{{ log.pages_read }}</span>
+                  <div class="pages-bar-inner">
+                    <div class="pages-bar-fill" style="width:{% widthratio log.pages_read 100 100 %}%"></div>
+                  </div>
+                </div>
+              </td>
+              <td class="text-soft">pp. {{ log.start_page }}–{{ log.end_page }}</td>
+              <td>
+                {% if log.notes %}
+                <span class="text-sm text-soft" title="{{ log.notes }}">{{ log.notes|truncatechars:30 }}</span>
+                {% else %}
+                <span class="text-xs text-muted">—</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <div class="empty-icon">📝</div>
+        <div class="empty-title">No reading logged yet</div>
+        <div class="empty-desc">Start tracking your daily reading sessions and they'll appear here.</div>
+        <a href="{% url 'books:dashboard' %}" class="btn btn-primary">Go to Dashboard</a>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Right -->
+  <div>
+    <!-- Streak display -->
+    <div class="streak-display" style="margin-bottom:16px;">
+      <div class="streak-icon">🔥</div>
+      <div class="streak-num">{{ streak }}</div>
+      <div class="streak-label">day reading streak</div>
+    </div>
+
+    <!-- Weekly breakdown -->
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header"><span class="card-title">This Week</span></div>
+      <div class="card-body">
+        {% for i in "1234567" %}
+        {% endfor %}
+        <div style="display:flex;gap:6px;margin-bottom:6px;">
+          {% for day_label in "SMTWTFS" %}
+          <div style="flex:1;text-align:center;font-size:10px;font-weight:600;color:var(--ink-muted);">{{ day_label }}</div>
+          {% endfor %}
+        </div>
+        <div style="display:flex;gap:6px;" id="weekDots">
+          <!-- Filled by JS -->
+        </div>
+        <div class="text-xs text-muted" style="text-align:center;margin-top:10px;">{{ weekly_pages }} pages this week</div>
+      </div>
+    </div>
+
+    <!-- Tips -->
+    <div class="card">
+      <div class="card-body">
+        <div style="font-size:13px;font-weight:600;margin-bottom:10px;">💡 Reading Tips</div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div class="text-sm text-soft">📌 Consistency beats speed — even 10 pages/day finishes most books in a month.</div>
+          <div class="text-sm text-soft">⏰ Reading at the same time daily builds a lasting habit.</div>
+          <div class="text-sm text-soft">🏆 A 7-day streak means you're committed — keep going!</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+// Main chart
+const ctx = document.getElementById('historyChart');
+if (ctx) {
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: {{ chart_dates|safe }},
+      datasets: [{
+        label: 'Pages Read',
+        data: {{ chart_pages|safe }},
+        backgroundColor: (ctx) => {
+          const v = ctx.parsed.y;
+          return v > 0 ? 'rgba(217,119,6,.3)' : 'rgba(0,0,0,.04)';
+        },
+        borderColor: (ctx) => {
+          const v = ctx.parsed.y;
+          return v > 0 ? 'rgba(217,119,6,.8)' : 'rgba(0,0,0,.1)';
+        },
+        borderWidth: 1.5,
+        borderRadius: 4,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false }, tooltip: {
+        callbacks: { label: ctx => ` ${ctx.parsed.y} pages` }
+      }},
+      scales: {
+        x: { ticks: { maxTicksLimit: 8, font: { size: 10 } }, grid: { display: false } },
+        y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, grid: { color: 'rgba(0,0,0,.04)' } }
+      }
+    }
+  });
+}
+
+// Week dots
+const weekDots = document.getElementById('weekDots');
+const today = new Date();
+const days = {{ chart_pages|safe }};
+const last7 = days.slice(-7);
+const dayNames = ['S','M','T','W','T','F','S'];
+
+for (let i = 0; i < 7; i++) {
+  const hasRead = last7[i] > 0;
+  const d = document.createElement('div');
+  d.style.cssText = `flex:1;height:32px;border-radius:6px;background:${hasRead ? 'var(--amber)' : 'var(--cream-2)'};display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:${hasRead ? 'white' : 'var(--ink-muted)'};`;
+  d.textContent = hasRead ? last7[i] : '—';
+  weekDots.appendChild(d);
+}
+</script>
+{% endblock %}
