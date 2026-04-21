@@ -168,3 +168,5 @@ DailyLog         → one record per user per book per day
 - **Celery for async processing**: Replace `threading` in `utils.py` with Celery tasks
 - **Reading notes per chapter**: Add a `ChapterNote` model
 - **Export reading stats**: Add a CSV download view
+=======
+
