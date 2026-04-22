@@ -78,7 +78,8 @@ MEDIA_ROOT = BASE_DIR / 'media'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-ANTHROPIC_API_KEY = os.getenv('ANTHROPIC_API_KEY', '')
+# Google Gemini API key — free tier available at https://aistudio.google.com/app/apikey
+GEMINI_API_KEY = os.getenv('GEMINI_API_KEY', '')
 
 LOGIN_URL = '/login/'
 LOGIN_REDIRECT_URL = '/'

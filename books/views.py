@@ -374,3 +374,74 @@ def delete_book(request, pk):
         messages.success(request, f'"{title}" has been deleted.')
         return redirect('books:dashboard')
     return render(request, 'books/delete_confirm.html', {'book': book})
+# ─── PDF Reader ───────────────────────────────────────────────────────────────
+
+@login_required
+def read_book(request, pk):
+    """PDF reader — shows today's allowed pages rendered as images."""
+    book = get_object_or_404(Book, pk=pk, user=request.user, status='ready')
+    progress, _ = BookProgress.objects.get_or_create(
+        user=request.user, book=book, defaults={'current_page': 0}
+    )
+
+    try:
+        pages_per_day = request.user.reading_settings.get_pages_per_day()
+    except ReadingSettings.DoesNotExist:
+        pages_per_day = 20
+
+    # Determine today's reading range
+    start_page = progress.current_page + 1
+    end_page = min(progress.current_page + pages_per_day, book.total_pages)
+
+    # Allow ?page=N to jump within today's range
+    try:
+        current_page = int(request.GET.get('page', start_page))
+    except ValueError:
+        current_page = start_page
+
+    # Clamp to today's allowed range
+    current_page = max(start_page, min(current_page, end_page))
+
+    context = {
+        'book': book,
+        'progress': progress,
+        'start_page': start_page,
+        'end_page': end_page,
+        'current_page': current_page,
+        'pages_per_day': pages_per_day,
+        'prev_page': current_page - 1 if current_page > start_page else None,
+        'next_page': current_page + 1 if current_page < end_page else None,
+        'total_in_session': end_page - start_page + 1,
+        'page_in_session': current_page - start_page + 1,
+    }
+    return render(request, 'books/reader.html', context)
+
+
+@login_required
+def reader_page_image(request, pk, page_number):
+    """AJAX endpoint: returns a single PDF page as a base64 PNG image."""
+    from django.http import JsonResponse
+    from .utils import extract_page_as_image
+
+    book = get_object_or_404(Book, pk=pk, user=request.user, status='ready')
+    progress, _ = BookProgress.objects.get_or_create(
+        user=request.user, book=book, defaults={'current_page': 0}
+    )
+
+    try:
+        pages_per_day = request.user.reading_settings.get_pages_per_day()
+    except ReadingSettings.DoesNotExist:
+        pages_per_day = 20
+
+    allowed_start = progress.current_page + 1
+    allowed_end = min(progress.current_page + pages_per_day, book.total_pages)
+
+    # Security: only serve pages in today's allowed range
+    if not (allowed_start <= page_number <= allowed_end):
+        return JsonResponse({'error': 'Page not in today\'s reading range'}, status=403)
+
+    image_b64 = extract_page_as_image(book.file.path, page_number, dpi=150)
+    if image_b64 is None:
+        return JsonResponse({'error': 'Could not render page'}, status=500)
+
+    return JsonResponse({'image': image_b64, 'page': page_number})

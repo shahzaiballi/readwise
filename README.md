@@ -9,7 +9,7 @@ A full Django web app that turns any PDF into a personalised reading plan with A
 | Feature | Description |
 |---|---|
 | 📄 PDF Upload | Upload any PDF book (up to 50 MB) |
-| 🤖 AI Chapter Detection | Claude reads the PDF and detects chapters from TOC or headings |
+| 🤖 AI Chapter Detection | Gemini reads the PDF and detects chapters from TOC or headings |
 | 📅 Reading Schedule | Calculates exactly when you'll finish based on your daily goal |
 | 📊 Daily Progress Tracking | Log your end page each day; app tracks your streak |
 | 🔥 Streak Counter | Visual streak to keep you motivated |
@@ -27,12 +27,14 @@ A full Django web app that turns any PDF into a personalised reading plan with A
 cd readwise
 ```
 
-### 2. Add your Anthropic API key
+### 2. Add your Gemini API key (FREE)
+
+Get a free key at **https://aistudio.google.com/app/apikey** — no credit card needed.
 
 ```bash
 cp .env.example .env
 # Edit .env and add your key:
-#   ANTHROPIC_API_KEY=sk-ant-...
+#   GEMINI_API_KEY=AIza...
 ```
 
 > **Without an API key**, the app still works — chapters are auto-divided into 30-page sections instead of being AI-detected.
@@ -66,15 +68,21 @@ python manage.py runserver
 
 ## How It Works
 
-### AI Chapter Detection
+### AI Chapter Detection (Google Gemini — Free)
 
 1. After upload, the app reads the first 80 pages of your PDF using `pdfplumber`
-2. That text is sent to **Claude claude-sonnet-4-20250514** with a prompt asking it to:
+2. That text is sent to **Gemini 1.5 Flash** (free tier) with a prompt asking it to:
    - Find the Table of Contents if present
    - Detect chapter headings in the text
    - Fall back to logical section divisions if neither is found
-3. Claude returns a JSON array of `{title, start_page, end_page}` objects
+3. Gemini returns a JSON array of `{title, start_page, end_page}` objects
 4. The app validates/fixes any gaps and saves as `Chapter` records
+
+### Why Gemini 1.5 Flash?
+- ✅ **Completely free** via Google AI Studio (generous rate limits)
+- ✅ Fast responses (~2–5 seconds)
+- ✅ Large context window (handles long PDF text samples)
+- ✅ No credit card required
 
 ### Reading Schedule Calculation
 
@@ -112,7 +120,7 @@ readwise/
     ├── views.py           ← All page views
     ├── urls.py
     ├── forms.py
-    ├── utils.py           ← PDF processing + Claude AI integration
+    ├── utils.py           ← PDF processing + Gemini AI integration
     ├── admin.py
     └── templates/books/
         ├── base.html
@@ -135,7 +143,7 @@ readwise/
 |---|---|---|
 | `SECRET_KEY` | Yes (prod) | Django secret key |
 | `DEBUG` | No | `True` for dev, `False` for prod |
-| `ANTHROPIC_API_KEY` | Recommended | For AI chapter detection |
+| `GEMINI_API_KEY` | Recommended | Free key from https://aistudio.google.com/app/apikey |
 
 ---
 
@@ -155,7 +163,7 @@ DailyLog         → one record per user per book per day
 
 - **Backend**: Django 4.2, SQLite
 - **PDF Processing**: pdfplumber
-- **AI**: Anthropic Claude claude-sonnet-4-20250514 (claude-sonnet-4-20250514)
+- **AI**: Google Gemini 1.5 Flash (free tier via `google-generativeai`)
 - **Frontend**: Vanilla HTML/CSS/JS, Chart.js, Font Awesome
 - **Fonts**: Playfair Display + DM Sans (Google Fonts)
 
@@ -168,5 +176,3 @@ DailyLog         → one record per user per book per day
 - **Celery for async processing**: Replace `threading` in `utils.py` with Celery tasks
 - **Reading notes per chapter**: Add a `ChapterNote` model
 - **Export reading stats**: Add a CSV download view
-=======
-

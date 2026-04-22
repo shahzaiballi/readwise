@@ -26,7 +26,8 @@ if [ ! -f ".env" ]; then
   cp .env.example .env
   echo ""
   echo "⚠️  ACTION REQUIRED:"
-  echo "   Open .env and add your ANTHROPIC_API_KEY"
+  echo "   Open .env and add your GEMINI_API_KEY"
+  echo "   Get a FREE key at: https://aistudio.google.com/app/apikey"
   echo "   (Without it, chapters will be auto-divided into 30-page sections)"
   echo ""
 fi
@@ -54,6 +55,7 @@ echo "  ✅  Setup complete!"
 echo ""
 echo "  → App URL : http://127.0.0.1:8000"
 echo "  → Admin   : http://127.0.0.1:8000/admin"
+echo "  → Get free Gemini key: https://aistudio.google.com/app/apikey"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 

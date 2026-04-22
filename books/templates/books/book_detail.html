@@ -78,11 +78,10 @@
 </div>
 
 {% if book.status == 'processing' %}
-<!-- Processing State -->
 <div class="processing-card">
   <div class="pulse-ring"></div>
   <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:600;margin-bottom:8px;">Analysing your book…</div>
-  <div class="text-sm text-muted" style="max-width:360px;margin:0 auto;">Claude AI is reading through your PDF to identify chapters and structure. This usually takes 15–30 seconds.</div>
+  <div class="text-sm text-muted" style="max-width:360px;margin:0 auto;">Gemini AI is reading through your PDF to identify chapters and structure. This usually takes 15–30 seconds.</div>
   <div style="margin-top:24px;">
     <div class="progress-bar-wrap" style="max-width:300px;margin:0 auto;height:4px;">
       <div class="progress-bar-fill" id="analyseBar" style="width:5%;transition:width 1s ease;"></div>
@@ -101,7 +100,6 @@
 </div>
 
 {% else %}
-<!-- Ready state -->
 
 <!-- Today's reading chunk -->
 {% if progress and not progress.is_completed %}
@@ -114,9 +112,14 @@
   {% if today_log %}
   <span class="badge" style="background:rgba(255,255,255,.25);color:white;font-size:13px;padding:8px 16px;">✅ Done today!</span>
   {% else %}
-  <a href="{% url 'books:log_progress' book.pk %}" class="btn" style="background:white;color:var(--amber-dk);font-weight:700;">
-    Log Progress
-  </a>
+  <div class="flex gap-2">
+    <a href="{% url 'books:read_book' book.pk %}" class="btn" style="background:white;color:var(--amber-dk);font-weight:700;">
+      <i class="fa-solid fa-book-open"></i> Read
+    </a>
+    <a href="{% url 'books:log_progress' book.pk %}" class="btn" style="background:rgba(255,255,255,.2);color:white;font-weight:600;">
+      Log
+    </a>
+  </div>
   {% endif %}
 </div>
 {% elif progress and progress.is_completed %}
@@ -133,7 +136,6 @@
 <div class="detail-layout">
   <!-- Left column -->
   <div>
-    <!-- Progress Card -->
     {% if progress %}
     <div class="card mb-4" style="margin-bottom:20px;">
       <div class="card-header"><span class="card-title">Reading Progress</span></div>
@@ -143,8 +145,11 @@
           <span style="font-weight:700;color:var(--ink);">{{ progress.percentage }}%</span>
         </div>
         <div class="progress-bar-wrap" style="height:12px;">
-          <div class="progress-bar-fill" style="width:{{ progress.percentage }}%"></div>
-        </div>
+<div 
+  class="progress-bar-fill" 
+  id="progressBar"
+  data-progress="{{ progress.percentage }}"
+></div>        </div>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:20px;text-align:center;">
           <div>
             <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:700;color:var(--ink);">{{ progress.pages_remaining }}</div>
@@ -163,7 +168,6 @@
     </div>
     {% endif %}
 
-    <!-- Reading Chart -->
     <div class="card mb-4" style="margin-bottom:20px;">
       <div class="card-header"><span class="card-title">Reading Activity (Last 30 Days)</span></div>
       <div class="card-body">
@@ -171,7 +175,6 @@
       </div>
     </div>
 
-    <!-- Chapters -->
     <div class="card">
       <div class="card-header"><span class="card-title">Chapters</span> <span class="badge badge-gray">{{ book.chapter_count }}</span></div>
       <div class="card-body">
@@ -203,7 +206,6 @@
 
   <!-- Right column -->
   <div>
-    <!-- Schedule Card -->
     <div class="schedule-card">
       <div class="schedule-title"><i class="fa-solid fa-calendar-days"></i> Reading Schedule</div>
       <div class="schedule-row">
@@ -228,14 +230,17 @@
       </div>
     </div>
 
-    <!-- Log Progress CTA -->
     {% if progress and not progress.is_completed %}
-    <a href="{% url 'books:log_progress' book.pk %}" class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:16px;">
-      <i class="fa-solid fa-pen"></i> Log Today's Reading
+    <!-- Primary: Read button -->
+    <a href="{% url 'books:read_book' book.pk %}" class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:10px;">
+      <i class="fa-solid fa-book-open"></i> Read Today's Pages
+    </a>
+    <!-- Secondary: Log Progress -->
+    <a href="{% url 'books:log_progress' book.pk %}" class="btn btn-ghost" style="width:100%;justify-content:center;margin-bottom:16px;">
+      <i class="fa-solid fa-pen"></i> Log Progress Manually
     </a>
     {% endif %}
 
-    <!-- Recent Logs -->
     {% if logs %}
     <div class="card">
       <div class="card-header"><span class="card-title">Reading Log</span></div>
@@ -269,56 +274,86 @@
 
 {% block extra_js %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
 <script>
-{% if book.status == 'processing' %}
-// Poll for status updates
-let progress = 5;
-const bar = document.getElementById('analyseBar');
-const tick = setInterval(() => {
-  progress = Math.min(progress + Math.random() * 8, 90);
-  if (bar) bar.style.width = progress + '%';
-}, 1200);
+(function () {
 
-async function pollStatus() {
-  try {
-    const res = await fetch("{% url 'books:check_book_status' book.pk %}");
-    const data = await res.json();
-    if (data.status === 'ready' || data.status === 'error') {
-      clearInterval(tick);
-      location.reload();
-    }
-  } catch(e) {}
-}
-setInterval(pollStatus, 4000);
-{% endif %}
+  const BOOK_STATUS = JSON.parse(document.getElementById('book-status').textContent);
+  const BOOK_PK     = JSON.parse(document.getElementById('book-pk').textContent);
 
-{% if book.status == 'ready' %}
-// Render reading activity chart
-const ctx = document.getElementById('readingChart');
-if (ctx) {
-  new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels: {{ chart_dates|safe }},
-      datasets: [{
-        label: 'Pages Read',
-        data: {{ chart_pages|safe }},
-        backgroundColor: 'rgba(217,119,6,.25)',
-        borderColor: 'rgba(217,119,6,.8)',
-        borderWidth: 1.5,
-        borderRadius: 4,
-      }]
-    },
-    options: {
-      responsive: true,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { ticks: { maxTicksLimit: 8, font: { size: 10 } }, grid: { display: false } },
-        y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, grid: { color: 'rgba(0,0,0,.04)' } }
-      }
+  // ── Processing Mode ─────────────────────────────────────────────
+  if (BOOK_STATUS === 'processing') {
+    let progress = 5;
+    const bar = document.getElementById('analyseBar');
+
+    const tick = setInterval(() => {
+      progress = Math.min(progress + Math.random() * 8, 90);
+      if (bar) bar.style.width = progress + '%';
+    }, 1200);
+
+    async function pollStatus() {
+      try {
+        const res = await fetch(`/books/${BOOK_PK}/status/`);
+        const data = await res.json();
+
+        if (data.status === 'ready' || data.status === 'error') {
+          clearInterval(tick);
+          location.reload();
+        }
+      } catch (e) {}
     }
-  });
+
+    setInterval(pollStatus, 4000);
+  }
+
+  
+
+  // ── Chart Mode ─────────────────────────────────────────────────
+  if (BOOK_STATUS === 'ready') {
+    const ctx = document.getElementById('readingChart');
+
+    if (ctx) {
+      const chartDates = JSON.parse(document.getElementById('chart-dates').textContent);
+      const chartPages = JSON.parse(document.getElementById('chart-pages').textContent);
+
+      new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: chartDates,
+          datasets: [{
+            label: 'Pages Read',
+            data: chartPages,
+            backgroundColor: 'rgba(217,119,6,.25)',
+            borderColor: 'rgba(217,119,6,.8)',
+            borderWidth: 1.5,
+            borderRadius: 4,
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: {
+              ticks: { maxTicksLimit: 8, font: { size: 10 } },
+              grid: { display: false }
+            },
+            y: {
+              beginAtZero: true,
+              ticks: { precision: 0, font: { size: 10 } },
+              grid: { color: 'rgba(0,0,0,.04)' }
+            }
+          }
+        }
+      });
+    }
+  }
+
+})();
+const progressBar = document.getElementById('progressBar');
+
+if (progressBar) {
+  const value = Number(progressBar.dataset.progress || 0);
+  progressBar.style.width = value + '%';
 }
-{% endif %}
 </script>
 {% endblock %}

@@ -20,4 +20,8 @@ urlpatterns = [
     path('book/<int:pk>/log/', views.log_progress, name='log_progress'),
     path('book/<int:pk>/status/', views.check_book_status, name='check_book_status'),
     path('book/<int:pk>/delete/', views.delete_book, name='delete_book'),
+
+    # PDF Reader
+    path('book/<int:pk>/read/', views.read_book, name='read_book'),
+    path('book/<int:pk>/page/<int:page_number>/', views.reader_page_image, name='reader_page_image'),
 ]

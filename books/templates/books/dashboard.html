@@ -22,270 +22,84 @@
 .book-progress-section { margin-top: 14px; }
 .progress-label { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-muted); margin-bottom: 6px; }
 .today-chunk { background: linear-gradient(135deg, #FFFBEB, #FEF3C7); border: 1px solid #FDE68A; border-radius: 10px; padding: 14px 16px; margin-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.chunk-info { }
 .chunk-label { font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--amber-dk); }
 .chunk-pages { font-family: 'Playfair Display', serif; font-size: 16px; font-weight: 600; color: var(--ink); margin-top: 2px; }
 .chunk-done { background: linear-gradient(135deg, #ECFDF5, #D1FAE5); border-color: #A7F3D0; }
 .chunk-done .chunk-label { color: var(--green); }
-.activity-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
-.activity-item:last-child { border-bottom: none; }
-.activity-dot { width: 8px; height: 8px; background: var(--amber); border-radius: 50%; flex-shrink: 0; }
-.activity-dot.green { background: var(--green); }
-.activity-text { flex: 1; font-size: 13px; color: var(--ink-soft); }
-.activity-text strong { color: var(--ink); }
-.activity-date { font-size: 11px; color: var(--ink-muted); white-space: nowrap; }
-.section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-.section-title { font-family: 'Playfair Display', serif; font-size: 18px; font-weight: 600; color: var(--ink); }
-.two-col { display: grid; grid-template-columns: 1fr 340px; gap: 24px; align-items: start; }
 .processing-pulse { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-muted); }
 .pulse-dot { width: 8px; height: 8px; background: var(--amber); border-radius: 50%; animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(.75)} }
-.streak-badge { display: inline-flex; align-items: center; gap: 5px; background: linear-gradient(135deg, var(--amber), #F59E0B); color: white; border-radius: 20px; padding: 4px 12px; font-size: 12px; font-weight: 700; }
-@media(max-width:900px){ .stats-grid{grid-template-columns:1fr 1fr;} .two-col{grid-template-columns:1fr;} }
-@media(max-width:600px){ .stats-grid{grid-template-columns:1fr 1fr;} }
 {% endblock %}
 
 {% block content %}
 
-<!-- Stats Row -->
-<div class="stats-grid">
-  <div class="stat-card">
-    <div class="stat-icon amber">📖</div>
+<div class="book-row">
+{% for item in active_items %}
+<div class="book-card">
+  <div class="book-card-inner">
+    <div class="book-spine {% if item.processing %}processing{% endif %}"></div>
+
+```
+<div class="book-main">
+  <div class="book-header">
     <div>
-      <div class="stat-value">{{ active_items|length }}</div>
-      <div class="stat-label">Books Reading</div>
-    </div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-icon green">✅</div>
-    <div>
-      <div class="stat-value">{{ completed_count }}</div>
-      <div class="stat-label">Completed</div>
-    </div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-icon blue">📄</div>
-    <div>
-      <div class="stat-value">{{ total_pages_read }}</div>
-      <div class="stat-label">Total Pages Read</div>
-    </div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-icon red">🔥</div>
-    <div>
-      <div class="stat-value">{{ streak }}</div>
-      <div class="stat-label">Day Streak</div>
-    </div>
-  </div>
-</div>
-
-<!-- Two-column layout -->
-<div class="two-col">
-
-  <!-- Left: Active Books -->
-  <div>
-    {% if not reading_settings %}
-    <div class="card mb-4" style="margin-bottom:20px;">
-      <div class="card-body" style="display:flex;align-items:center;gap:16px;">
-        <div style="font-size:28px;">⚙️</div>
-        <div style="flex:1;">
-          <div style="font-weight:600;color:var(--ink);margin-bottom:4px;">Set your reading preferences</div>
-          <div class="text-sm text-muted">Tell us how many pages or minutes you want to read daily to get a personalised schedule.</div>
-        </div>
-        <a href="{% url 'books:reading_settings' %}" class="btn btn-primary btn-sm">Set Up</a>
-      </div>
-    </div>
-    {% endif %}
-
-    <div class="section-header">
-      <h2 class="section-title">Currently Reading</h2>
-      <a href="{% url 'books:upload_book' %}" class="btn btn-secondary btn-sm"><i class="fa-solid fa-plus"></i> Add Book</a>
-    </div>
-
-    {% if active_items %}
-    <div class="book-row">
-      {% for item in active_items %}
-      <div class="book-card">
-        <div class="book-card-inner">
-          <div class="book-spine {% if item.processing %}processing{% endif %}"></div>
-          <div class="book-main">
-            <div class="book-header">
-              <div>
-                <div class="book-title">{{ item.book.title }}</div>
-                {% if item.book.author %}<div class="book-author">by {{ item.book.author }}</div>{% endif %}
-              </div>
-              {% if not item.processing %}
-              <a href="{% url 'books:book_detail' item.book.pk %}" class="btn btn-ghost btn-sm">View</a>
-              {% endif %}
-            </div>
-
-            {% if item.processing %}
-              <div class="processing-pulse">
-                <div class="pulse-dot"></div>
-                AI is analysing chapters…
-              </div>
-              {% if item.book.status == 'error' %}
-              <span class="badge badge-red mt-2">Error: {{ item.book.error_message|truncatechars:60 }}</span>
-              {% endif %}
-            {% else %}
-              <!-- Progress -->
-              <div class="book-progress-section">
-                <div class="progress-label">
-                  <span>Page {{ item.progress.current_page }} of {{ item.book.total_pages }}</span>
-                  <span>{{ item.progress.percentage }}%</span>
-                </div>
-                <div class="progress-bar-wrap">
-                  <div class="progress-bar-fill" style="width:{{ item.progress.percentage }}%"></div>
-                </div>
-              </div>
-
-              <!-- Book meta -->
-              <div class="book-meta mt-2">
-                <span class="meta-item"><i class="fa-regular fa-clock"></i>
-                  {% if item.days_remaining %}{{ item.days_remaining }} day{{ item.days_remaining|pluralize }} left{% else %}—{% endif %}
-                </span>
-                <span class="meta-item"><i class="fa-regular fa-calendar"></i>
-                  {% if item.expected_end %}Finish by {{ item.expected_end|date:"M d, Y" }}{% else %}—{% endif %}
-                </span>
-                <span class="meta-item"><i class="fa-solid fa-bookmark"></i>{{ item.book.chapter_count }} chapters</span>
-              </div>
-
-              <!-- Today's chunk -->
-              {% if item.today_log %}
-              <div class="today-chunk chunk-done">
-                <div class="chunk-info">
-                  <div class="chunk-label">✅ Today's Reading — Done!</div>
-                  <div class="chunk-pages">Read pages {{ item.today_log.start_page }}–{{ item.today_log.end_page }} ({{ item.today_log.pages_read }} pages)</div>
-                </div>
-              </div>
-              {% else %}
-              <div class="today-chunk">
-                <div class="chunk-info">
-                  <div class="chunk-label">📖 Today's Reading</div>
-                  <div class="chunk-pages">Pages {{ item.today_start }}–{{ item.today_end }} <span style="font-size:13px;font-weight:400;color:var(--ink-soft);">({{ pages_per_day }} pages)</span></div>
-                </div>
-                <a href="{% url 'books:log_progress' item.book.pk %}" class="btn btn-primary btn-sm">Log Progress</a>
-              </div>
-              {% endif %}
-            {% endif %}
-          </div>
-        </div>
-      </div>
-      {% endfor %}
-    </div>
-
-    {% else %}
-    <div class="card">
-      <div class="empty-state">
-        <div class="empty-icon">📚</div>
-        <div class="empty-title">Your shelf is empty</div>
-        <div class="empty-desc">Upload your first PDF book and let AI divide it into chapters for a personalised reading plan.</div>
-        <a href="{% url 'books:upload_book' %}" class="btn btn-primary">Upload a Book</a>
-      </div>
-    </div>
-    {% endif %}
-
-    {% if completed_items %}
-    <div class="section-header mt-6">
-      <h2 class="section-title">Completed</h2>
-    </div>
-    <div class="book-row">
-      {% for item in completed_items %}
-      <div class="book-card">
-        <div class="book-card-inner">
-          <div class="book-spine done"></div>
-          <div class="book-main">
-            <div class="book-header">
-              <div>
-                <div class="book-title">{{ item.book.title }}</div>
-                {% if item.book.author %}<div class="book-author">by {{ item.book.author }}</div>{% endif %}
-              </div>
-              <span class="badge badge-green">Finished</span>
-            </div>
-            <div class="progress-bar-wrap mt-2">
-              <div class="progress-bar-fill green" style="width:100%"></div>
-            </div>
-            <div class="book-meta mt-2">
-              <span class="meta-item"><i class="fa-solid fa-check-circle" style="color:var(--green)"></i>{{ item.book.total_pages }} pages completed</span>
-              {% if item.progress.completed_at %}
-              <span class="meta-item"><i class="fa-regular fa-calendar"></i>Finished {{ item.progress.completed_at|date:"M d, Y" }}</span>
-              {% endif %}
-            </div>
-          </div>
-        </div>
-      </div>
-      {% endfor %}
-    </div>
-    {% endif %}
-  </div>
-
-  <!-- Right: Recent Activity -->
-  <div>
-    <div class="section-header">
-      <h2 class="section-title">Recent Activity</h2>
-      <a href="{% url 'books:progress_history' %}" class="text-sm" style="color:var(--amber);text-decoration:none;">See all →</a>
-    </div>
-
-    <div class="card">
-      <div class="card-body">
-        {% if recent_logs %}
-          {% for log in recent_logs %}
-          <div class="activity-item">
-            <div class="activity-dot {% if log.pages_read > 20 %}green{% endif %}"></div>
-            <div class="activity-text">
-              Read <strong>{{ log.pages_read }} pages</strong> of <strong>{{ log.book.title|truncatechars:30 }}</strong>
-            </div>
-            <div class="activity-date">{{ log.date|date:"M d" }}</div>
-          </div>
-          {% endfor %}
-        {% else %}
-          <div style="text-align:center;padding:32px 16px;">
-            <div style="font-size:32px;margin-bottom:8px;">📝</div>
-            <div class="text-sm text-muted">No reading logged yet.<br>Start reading and track your progress!</div>
-          </div>
-        {% endif %}
-      </div>
-      {% if recent_logs %}
-      <div class="card-footer" style="text-align:center;">
-        <a href="{% url 'books:progress_history' %}" class="text-sm" style="color:var(--amber);text-decoration:none;font-weight:600;">View Full History →</a>
-      </div>
+      <div class="book-title">{{ item.book.title }}</div>
+      {% if item.book.author %}
+      <div class="book-author">by {{ item.book.author }}</div>
       {% endif %}
     </div>
 
-    {% if reading_settings %}
-    <div class="card mt-4" style="margin-top:20px;">
-      <div class="card-header" style="padding-bottom:16px;"><span class="card-title">Reading Goal</span></div>
-      <div class="card-body">
-        <div style="display:flex;flex-direction:column;gap:12px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span class="text-sm text-soft">Daily goal</span>
-            <span class="text-sm font-semibold">{{ reading_settings.get_reading_time_display }}</span>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span class="text-sm text-soft">Reading mode</span>
-            <span class="badge badge-amber">{{ reading_settings.get_reading_mode_display }}</span>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span class="text-sm text-soft">Reading time</span>
-            <span class="text-sm font-semibold">{{ reading_settings.preferred_time|time:"g:i A" }}</span>
-          </div>
-        </div>
-        <a href="{% url 'books:reading_settings' %}" class="btn btn-ghost btn-sm mt-4" style="width:100%;justify-content:center;">Edit Preferences</a>
-      </div>
-    </div>
+    {% if not item.processing %}
+    <a href="{% url 'books:book_detail' item.book.pk %}" class="btn btn-ghost btn-sm">View</a>
     {% endif %}
+  </div>
+
+  {% if item.processing %}
+    <div class="processing-pulse">
+      <div class="pulse-dot"></div>
+      AI is analysing chapters…
+    </div>
+  {% else %}
+
+  <div class="book-progress-section">
+    <div class="progress-label">
+      <span>Page {{ item.progress.current_page }} of {{ item.book.total_pages }}</span>
+      <span>{{ item.progress.percentage }}%</span>
+    </div>
+
+    <!-- ✅ FIXED HERE -->
+    <div class="progress-bar-fill" data-progress="{{ item.progress.percentage }}"></div>
+  </div>
+
+  {% endif %}
+</div>
+```
 
   </div>
 </div>
-
+{% endfor %}
+</div>
 {% endblock %}
 
 {% block extra_js %}
+
 <script>
-// Auto-refresh processing books
-const processingBooks = document.querySelectorAll('.processing-pulse');
-if (processingBooks.length > 0) {
-  setTimeout(() => location.reload(), 5000);
-}
+
+// ✅ FIX 1: continuous polling
+(function () {
+  if (!document.querySelector('.processing-pulse')) return;
+
+  setInterval(() => {
+    window.location.reload();
+  }, 4000);
+})();
+
+// ✅ FIX 2: multiple progress bars (not single ID)
+document.querySelectorAll('.progress-bar-fill').forEach(bar => {
+  const value = Number(bar.dataset.progress || 0);
+  bar.style.width = value + '%';
+});
+
 </script>
+
 {% endblock %}
