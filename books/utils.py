@@ -1,30 +1,33 @@
 import pdfplumber
+import fitz          # PyMuPDF — reliable cross-platform PDF renderer
 import json
 import re
 import threading
 import time
+import base64
 from django.conf import settings
 
-# Stable models first (free-tier friendly)
+# Free-tier Gemini models tried in order — first one that works wins
 GEMINI_MODELS_TO_TRY = [
-    "models/gemini-flash-lite-latest",
-    "models/gemini-flash-latest",
-    "models/gemini-2.5-flash",
+    "gemini-1.5-flash",
+    "gemini-1.5-flash-8b",
+    "gemini-2.0-flash-lite",
+    "gemini-1.5-pro",
 ]
 
-# Retry config
-_TRANSIENT_RETRIES = 2
-_RETRY_DELAY = 6
-_SWITCH_DELAY = 3
 
-
-# ---------------- PDF EXTRACTION ---------------- #
+# ── PDF info extraction ───────────────────────────────────────────────────────
 
 def extract_pdf_info(file_path):
+    """
+    Return (total_pages, text_sample).
+    Always grabs the first 20 pages in full (TOC lives here),
+    then includes pages 20-80 only when they look like chapter headings.
+    """
     with pdfplumber.open(file_path) as pdf:
-        total_pages = len(pdf.pages)
-        text_sample = ""
-        pages_to_scan = min(60, total_pages)
+        total_pages   = len(pdf.pages)
+        text_sample   = ""
+        pages_to_scan = min(80, total_pages)
 
         for i in range(pages_to_scan):
             try:
@@ -33,212 +36,173 @@ def extract_pdf_info(file_path):
                     continue
 
                 if i < 20:
-                    text_sample += f"\n=== PAGE {i+1} ===\n{page_text[:700]}\n"
+                    text_sample += f"\n=== PAGE {i+1} ===\n{page_text[:800]}\n"
                 else:
                     lines = page_text.split("\n")
-                    for l in lines[:8]:
-                        if re.search(r'(chapter|part|section|\d+[\.\)])', l, re.I):
-                            text_sample += f"\n=== PAGE {i+1} ===\n{page_text[:300]}\n"
-                            break
-            except:
-                continue
+                    if any(
+                        re.match(
+                            r'^\s*(chapter|part|section|unit|lesson|appendix|\d+[\.\)])',
+                            l.strip(), re.IGNORECASE
+                        ) and len(l.strip()) < 100
+                        for l in lines[:10]
+                    ):
+                        text_sample += f"\n=== PAGE {i+1} ===\n{page_text[:400]}\n"
+            except Exception:
+                pass
 
     return total_pages, text_sample
 
 
-# ---------------- GEMINI CALL ---------------- #
+# ── Page image rendering (PyMuPDF) ───────────────────────────────────────────
 
-def _call_gemini(client, model, prompt):
-    from google.genai import types
+def extract_page_as_image(file_path, page_number, dpi=150):
+    """
+    Render a single PDF page as a base64-encoded PNG using PyMuPDF.
+    page_number is 1-indexed. Returns base64 string or None on failure.
 
-    res = client.models.generate_content(
-        model=model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            temperature=0.1,
-            max_output_tokens=900,
-        ),
-    )
-    return res.text.strip()
-
-
-# ---------------- PARSING ---------------- #
-
-def extract_json_array(text):
-    text = re.sub(r'```json|```', '', text).strip()
-
-    # direct parse
+    PyMuPDF (fitz) is fully self-contained — no system pdfium/poppler needed.
+    pdfplumber's to_image() requires a system pdfium binary and fails with
+    'PDFium: Data format error' on many PDFs. This replaces that approach.
+    """
     try:
-        data = json.loads(text)
-        if isinstance(data, list):
-            return data
-    except:
-        pass
+        doc  = fitz.open(file_path)
+        page = doc[page_number - 1]                        # 0-indexed
 
-    # extract array
-    match = re.search(r'\[\s*{.*?}\s*\]', text, re.DOTALL)
-    if match:
-        try:
-            return json.loads(match.group(0))
-        except:
-            pass
+        # Scale matrix: PDF default is 72 DPI, so dpi/72 = scale factor
+        scale = dpi / 72.0
+        mat   = fitz.Matrix(scale, scale)
 
-    return None
+        pix       = page.get_pixmap(matrix=mat, alpha=False)
+        img_bytes = pix.tobytes("png")
+        doc.close()
 
+        return base64.b64encode(img_bytes).decode('utf-8')
 
-def fallback_parse(text, total_pages):
-    lines = text.split("\n")
-    chapters = []
-    page = 1
-
-    for line in lines:
-        if re.search(r'(chapter|part|section)', line, re.I):
-            chapters.append({
-                "title": line.strip()[:80],
-                "start_page": page,
-                "end_page": min(page + 20, total_pages)
-            })
-            page += 20
-
-    return chapters
+    except Exception as e:
+        print(f"[ReadWise] Page render failed for page {page_number}: {e}")
+        return None
 
 
-# ---------------- AI DETECTION ---------------- #
+# ── Gemini AI chapter detection ───────────────────────────────────────────────
 
 def detect_chapters_with_ai(text_sample, total_pages, book_title):
-    api_key = getattr(settings, "GEMINI_API_KEY", None)
+    api_key = getattr(settings, 'GEMINI_API_KEY', None)
     if not api_key:
+        print("[ReadWise] No GEMINI_API_KEY — using default chapter detection.")
         return create_default_chapters(total_pages)
 
-    from google import genai
-    client = genai.Client(api_key=api_key)
+    try:
+        from google import genai
+        from google.genai import types
+        client = genai.Client(api_key=api_key)
+    except Exception as e:
+        print(f"[ReadWise] Gemini client init failed: {e}")
+        return create_default_chapters(total_pages)
 
-    sample = text_sample[:2500]
+    sample = text_sample[:5000]
+    prompt = f"""Analyze this PDF book and identify its chapters/sections.
 
-    prompt = f"""
-Analyze this book and return chapters.
+Book: "{book_title}" ({total_pages} pages total)
 
-Book: "{book_title}" ({total_pages} pages)
+PRIORITY: Look for a Table of Contents first — it lists chapter names and page numbers.
+If no TOC, detect chapter headings like "Chapter 1", "PART I", numbered sections, etc.
 
-Use TOC if present, otherwise detect chapter headings.
-
-Return ONLY JSON:
-[
-  {{"title": "Chapter 1", "start_page": 1, "end_page": 10}}
-]
-
-TEXT:
+PDF text (pages marked === PAGE N ===):
 {sample}
-"""
+
+RULES:
+- First chapter starts at page 1, last ends at page {total_pages}
+- No gaps or overlaps between chapters
+- 3 to 50 chapters maximum
+- Use ACTUAL chapter names from the book
+
+Return ONLY a JSON array, no markdown, no extra text:
+[
+  {{"title": "Introduction", "start_page": 1, "end_page": 12}},
+  {{"title": "Chapter 1: Getting Started", "start_page": 13, "end_page": 45}}
+]"""
 
     last_error = None
+    for model_name in GEMINI_MODELS_TO_TRY:
+        try:
+            print(f"[ReadWise] Trying {model_name}…")
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.1,
+                    max_output_tokens=2048,
+                ),
+            )
+            text = response.text.strip()
+            print(f"[ReadWise] {model_name} responded ({len(text)} chars)")
 
-    for model in GEMINI_MODELS_TO_TRY:
-        for attempt in range(_TRANSIENT_RETRIES + 1):
-            try:
-                print(f"[AI] {model} attempt {attempt+1}")
+            text = re.sub(r'```json\s*', '', text)
+            text = re.sub(r'```\s*', '', text).strip()
+
+            match = re.search(r'\[.*\]', text, re.DOTALL)
+            if not match:
+                print(f"[ReadWise] {model_name}: no JSON array found, trying next.")
+                continue
+
+            chapters = json.loads(match.group(0))
+            if not chapters:
+                print(f"[ReadWise] {model_name}: empty list, trying next.")
+                continue
+
+            print(f"[ReadWise] ✅ {model_name} detected {len(chapters)} chapters.")
+            return validate_and_fix_chapters(chapters, total_pages)
+
+        except Exception as e:
+            err = str(e)
+            last_error = err
+
+            if any(x in err for x in ['429', 'RESOURCE_EXHAUSTED', 'quota', 'rate']):
+                print(f"[ReadWise] {model_name}: quota hit — trying next model.")
                 time.sleep(2)
+                continue
 
-                response = _call_gemini(client, model, prompt)
-
-                print(f"[AI] response len={len(response)}")
-
-                chapters = extract_json_array(response)
-
-                if not chapters:
-                    chapters = fallback_parse(response, total_pages)
-
-                if chapters:
-                    print(f"[AI] success ({len(chapters)} chapters)")
-                    return validate_and_fix_chapters(chapters, total_pages)
-
-                print("[AI] parse failed, trying next model")
+            if any(x in err for x in ['401', 'UNAUTHENTICATED', 'API_KEY']):
+                print(f"[ReadWise] API key error — check GEMINI_API_KEY in .env")
                 break
 
-            except Exception as e:
-                err = str(e)
-                last_error = err
+            print(f"[ReadWise] {model_name} error: {type(e).__name__}: {e}")
+            continue
 
-                if "401" in err or "API_KEY" in err:
-                    print("[AI] API key issue")
-                    return create_default_chapters(total_pages)
-
-                if any(x in err for x in ["503", "500", "UNAVAILABLE"]):
-                    if attempt < _TRANSIENT_RETRIES:
-                        print("[AI] retrying...")
-                        time.sleep(_RETRY_DELAY)
-                        continue
-                    break
-
-                if any(x in err for x in ["429", "quota", "rate"]):
-                    print("[AI] rate limited")
-                    time.sleep(_SWITCH_DELAY)
-                    break
-
-                break
-
-    print("[AI] all models failed:", last_error)
+    print(f"[ReadWise] All Gemini models failed. Last error: {last_error}")
+    print("[ReadWise] Falling back to 30-page sections.")
     return create_default_chapters(total_pages)
 
-
-# ---------------- VALIDATION ---------------- #
 
 def validate_and_fix_chapters(chapters, total_pages):
     if not chapters:
         return create_default_chapters(total_pages)
 
-    chapters.sort(key=lambda x: x.get("start_page", 0))
-    chapters[0]["start_page"] = 1
+    chapters.sort(key=lambda x: x.get('start_page', 0))
+    chapters[0]['start_page'] = 1
 
-    for i in range(len(chapters)-1):
-        curr = chapters[i]
-        nxt = chapters[i+1]
+    for i in range(len(chapters) - 1):
+        curr, nxt = chapters[i], chapters[i + 1]
+        if curr.get('end_page', 0) + 1 < nxt.get('start_page', 0):
+            curr['end_page'] = nxt['start_page'] - 1
+        elif curr.get('end_page', 0) >= nxt.get('start_page', 0):
+            curr['end_page'] = nxt['start_page'] - 1
 
-        if curr["end_page"] >= nxt["start_page"]:
-            curr["end_page"] = nxt["start_page"] - 1
-
-    chapters[-1]["end_page"] = total_pages
-
-    return [
-        c for c in chapters
-        if c["start_page"] >= 1 and c["end_page"] >= c["start_page"]
-    ]
+    chapters[-1]['end_page'] = total_pages
+    return [c for c in chapters if c.get('start_page', 1) <= c.get('end_page', 0)]
 
 
-def create_default_chapters(total_pages, step=30):
-    chapters = []
-    page = 1
-    i = 1
-
+def create_default_chapters(total_pages, pages_per_section=30):
+    chapters, page, n = [], 1, 1
     while page <= total_pages:
-        end = min(page + step - 1, total_pages)
-        chapters.append({
-            "title": f"Section {i}",
-            "start_page": page,
-            "end_page": end
-        })
+        end = min(page + pages_per_section - 1, total_pages)
+        chapters.append({'title': f'Section {n}', 'start_page': page, 'end_page': end})
         page = end + 1
-        i += 1
-
+        n   += 1
     return chapters
 
 
-# ---------------- IMAGE ---------------- #
-
-def extract_page_as_image(file_path, page_number, dpi=150):
-    import base64, io
-
-    try:
-        with pdfplumber.open(file_path) as pdf:
-            img = pdf.pages[page_number-1].to_image(resolution=dpi)
-            buf = io.BytesIO()
-            img.save(buf, format="PNG")
-            return base64.b64encode(buf.getvalue()).decode()
-    except:
-        return None
-
-
-# ---------------- ASYNC ---------------- #
+# ── Background book processing ────────────────────────────────────────────────
 
 def process_book_async(book_id):
     t = threading.Thread(target=_process_book, args=(book_id,))
@@ -250,32 +214,40 @@ def _process_book(book_id):
     import os
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'readwise.settings')
 
-    from books.models import Book, Chapter
-
     try:
+        from books.models import Book, Chapter
+
         book = Book.objects.get(id=book_id)
+        print(f"[ReadWise] Processing '{book.title}' (ID={book_id})…")
 
         total_pages, text_sample = extract_pdf_info(book.file.path)
         book.total_pages = total_pages
-        book.save(update_fields=["total_pages"])
+        book.save(update_fields=['total_pages'])
+        print(f"[ReadWise] {total_pages} pages extracted, {len(text_sample)} chars sampled.")
 
-        chapters = detect_chapters_with_ai(text_sample, total_pages, book.title)
+        chapters_data = detect_chapters_with_ai(text_sample, total_pages, book.title)
 
         Chapter.objects.filter(book=book).delete()
-
-        for i, c in enumerate(chapters, 1):
+        for i, cd in enumerate(chapters_data, 1):
             Chapter.objects.create(
                 book=book,
-                title=c.get("title", f"Chapter {i}"),
+                title=cd.get('title', f'Chapter {i}'),
                 chapter_number=i,
-                start_page=c["start_page"],
-                end_page=c["end_page"],
+                start_page=cd['start_page'],
+                end_page=cd['end_page'],
             )
 
-        book.status = "ready"
-        book.save(update_fields=["status"])
-
-        print(f"[DONE] {len(chapters)} chapters")
+        book.status = 'ready'
+        book.save(update_fields=['status'])
+        print(f"[ReadWise] ✅ Done: {len(chapters_data)} chapters saved.")
 
     except Exception as e:
-        print("[ERROR]", e)
+        print(f"[ReadWise] ❌ Processing error: {type(e).__name__}: {e}")
+        try:
+            from books.models import Book
+            b = Book.objects.get(id=book_id)
+            b.status = 'error'
+            b.error_message = str(e)
+            b.save(update_fields=['status', 'error_message'])
+        except Exception as ie:
+            print(f"[ReadWise] Could not save error state: {ie}")

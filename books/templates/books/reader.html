@@ -100,10 +100,10 @@
   background: white;
   border-radius: 3px;
   box-shadow: 0 8px 48px rgba(0,0,0,.6), 0 2px 8px rgba(0,0,0,.4);
-  overflow: hidden;
+  overflow: visible;
   min-height: 480px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
 }
 .page-img {
@@ -112,20 +112,27 @@
   opacity: 0;
   transition: opacity .25s ease;
   transform-origin: top center;
+  border-radius: 3px;
 }
 .page-img.visible { opacity: 1; }
 .page-loading-overlay {
   position: absolute;
   inset: 0;
   background: white;
+  border-radius: 3px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 14px;
-  transition: opacity .2s;
+  transition: opacity .15s;
+  z-index: 2;
 }
-.page-loading-overlay.hidden { opacity: 0; pointer-events: none; }
+.page-loading-overlay.hidden {
+  opacity: 0;
+  pointer-events: none;
+  display: none;
+}
 .spin-ring {
   width: 44px; height: 44px;
   border: 3px solid var(--cream-2);
@@ -344,163 +351,211 @@ kbd { background: rgba(255,255,255,.08); border-radius: 4px; padding: 1px 5px; f
 
 {% block extra_js %}
 <script>
-(function () {
+// ── Config ───────────────────────────────────────────────────────────────────
+const BOOK_PK        = {{ book.pk }};
+const START_PAGE     = {{ start_page }};
+const END_PAGE       = {{ end_page }};
+const TOTAL_PAGES    = {{ book.total_pages }};
+const TOTAL_SESSION  = {{ total_in_session }};
 
-  // ── Config ───────────────────────────────────────────────────────────────
-  const BOOK_PK       = JSON.parse(document.getElementById('book-pk').textContent);
-const START_PAGE    = JSON.parse(document.getElementById('start-page').textContent);
-const END_PAGE      = JSON.parse(document.getElementById('end-page').textContent);
-const TOTAL_PAGES   = JSON.parse(document.getElementById('total-pages').textContent);
-const TOTAL_SESSION = JSON.parse(document.getElementById('total-session').textContent);
-let currentPage     = JSON.parse(document.getElementById('current-page').textContent);
+// ── State ────────────────────────────────────────────────────────────────────
+let currentPage = {{ current_page }};
+let zoomLevel   = 100;
+const cache     = {};  // page_number → base64 string
 
-  // ── State ────────────────────────────────────────────────────────────────
-  let zoomLevel   = 100;
-  const cache     = {};
+// ── DOM ──────────────────────────────────────────────────────────────────────
+const pageImg        = document.getElementById('pageImg');
+const loadingOverlay = document.getElementById('loadingOverlay');
+const pageNumDisp    = document.getElementById('pageNumDisp');
+const statPage       = document.getElementById('statPage');
+const sbarFill       = document.getElementById('sbarFill');
+const sessionLabel   = document.getElementById('sessionLabel');
+const ringCircle     = document.getElementById('ringCircle');
+const ringText       = document.getElementById('ringText');
+const zoomLabel      = document.getElementById('zoomLabel');
+const thumbGrid      = document.getElementById('thumbGrid');
+const btnPrev        = document.getElementById('btnPrev');
+const btnNext        = document.getElementById('btnNext');
 
-  // ── DOM ──────────────────────────────────────────────────────────────────
-  const pageImg        = document.getElementById('pageImg');
-  const loadingOverlay = document.getElementById('loadingOverlay');
-  const pageNumDisp    = document.getElementById('pageNumDisp');
-  const statPage       = document.getElementById('statPage');
-  const sbarFill       = document.getElementById('sbarFill');
-  const sessionLabel   = document.getElementById('sessionLabel');
-  const ringCircle     = document.getElementById('ringCircle');
-  const ringText       = document.getElementById('ringText');
-  const zoomLabel      = document.getElementById('zoomLabel');
-  const thumbGrid      = document.getElementById('thumbGrid');
-  const btnPrev        = document.getElementById('btnPrev');
-  const btnNext        = document.getElementById('btnNext');
+// SVG ring: circumference = 2π × 34 ≈ 213.63
+const CIRC = 2 * Math.PI * 34;
 
-  const CIRC = 2 * Math.PI * 34;
+// ── Page URL helper ───────────────────────────────────────────────────────────
+function pageApiUrl(p) {
+  return `/book/${BOOK_PK}/page/${p}/`;
+}
 
-  function pageApiUrl(p) {
-    return `/book/${BOOK_PK}/page/${p}/`;
+// ── Load a page ───────────────────────────────────────────────────────────────
+function loadPage(p) {
+  p = Math.max(START_PAGE, Math.min(p, END_PAGE));
+  if (p === currentPage && pageImg.classList.contains('visible')) return;
+  currentPage = p;
+
+  // Show loading overlay
+  loadingOverlay.classList.remove('hidden');
+  pageImg.classList.remove('visible');
+
+  // Update URL bar without reload
+  const u = new URL(window.location);
+  u.searchParams.set('page', p);
+  history.replaceState({}, '', u);
+
+  // Update UI immediately
+  updateUI(p);
+
+  // Serve from cache or fetch
+  if (cache[p]) {
+    showImage(cache[p]);
+    prefetch(p);
+    return;
   }
+  fetch(pageApiUrl(p))
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(d => {
+      if (d.image) { cache[p] = d.image; showImage(d.image); prefetch(p); }
+      else showError(d.error || 'Could not load page.');
+    })
+    .catch(e => showError(e.message));
+}
 
-  function loadPage(p) {
-    p = Math.max(START_PAGE, Math.min(p, END_PAGE));
-    if (p === currentPage && pageImg.classList.contains('visible')) return;
-    currentPage = p;
+function showImage(b64) {
+  // Reset visibility before loading new image
+  pageImg.classList.remove('visible');
+  pageImg.onload = null;
 
-    loadingOverlay.classList.remove('hidden');
-    pageImg.classList.remove('visible');
+  pageImg.onload = () => {
+    applyZoom();
+    loadingOverlay.style.display = 'none';   // instant hide — no flicker
+    loadingOverlay.classList.add('hidden');
+    pageImg.classList.add('visible');
+    updateThumb(currentPage, b64);
+  };
 
-    const u = new URL(window.location);
-    u.searchParams.set('page', p);
-    history.replaceState({}, '', u);
+  pageImg.onerror = () => {
+    showError('Could not render this page.');
+  };
 
-    updateUI(p);
+  pageImg.src = 'data:image/png;base64,' + b64;
+}
 
-    if (cache[p]) {
-      showImage(cache[p]);
-      prefetch(p);
-      return;
-    }
-
-    fetch(pageApiUrl(p))
-      .then(r => r.json())
-      .then(d => {
-        if (d.image) {
-          cache[p] = d.image;
-          showImage(d.image);
-          prefetch(p);
-        } else {
-          showError(d.error || 'Error loading page');
-        }
-      })
-      .catch(e => showError(e.message));
-  }
-
-  function showImage(b64) {
-    pageImg.src = 'data:image/png;base64,' + b64;
+function applyZoom() {
+  if (zoomLevel === 100) {
+    pageImg.style.transform = '';
+  } else {
     pageImg.style.transform = `scale(${zoomLevel / 100})`;
+    pageImg.style.transformOrigin = 'top center';
+  }
+}
 
-    pageImg.onload = () => {
-      loadingOverlay.classList.add('hidden');
-      pageImg.classList.add('visible');
-      updateThumb(currentPage, b64);
-    };
+function showError(msg) {
+  loadingOverlay.innerHTML = `
+    <div style="text-align:center;padding:24px;">
+      <div style="font-size:28px;margin-bottom:8px;">⚠️</div>
+      <div style="font-size:13px;color:var(--ink-soft);">${msg}</div>
+    </div>`;
+}
+
+// ── Update all UI pieces for a given page number ──────────────────────────────
+function updateUI(p) {
+  const idx = p - START_PAGE + 1;  // 1-based session index
+  const pct = (idx / TOTAL_SESSION * 100).toFixed(1);
+
+  // Page number displays
+  if (pageNumDisp) pageNumDisp.textContent = p;
+  if (statPage)    statPage.textContent = p;
+
+  // Session bar
+  if (sbarFill)    sbarFill.style.width = pct + '%';
+  if (sessionLabel) sessionLabel.textContent = `${idx} / ${TOTAL_SESSION} pages today`;
+
+  // SVG ring
+  if (ringCircle) {
+    const dash = (idx / TOTAL_SESSION * CIRC).toFixed(2);
+    ringCircle.style.strokeDasharray = `${dash} ${CIRC}`;
+  }
+  if (ringText) ringText.textContent = idx;
+
+  // Nav buttons
+  if (btnPrev) {
+    if (p <= START_PAGE) { btnPrev.classList.add('off'); btnPrev.disabled = true; }
+    else { btnPrev.classList.remove('off'); btnPrev.disabled = false; }
+    btnPrev.onclick = () => loadPage(p - 1);
+  }
+  if (btnNext) {
+    if (p >= END_PAGE) { btnNext.classList.add('off'); btnNext.disabled = true; }
+    else { btnNext.classList.remove('off'); btnNext.disabled = false; }
+    btnNext.onclick = () => loadPage(p + 1);
   }
 
-  function showError(msg) {
-    loadingOverlay.innerHTML = `<div style="padding:20px;text-align:center;">${msg}</div>`;
-  }
-
-  function updateUI(p) {
-    const idx = p - START_PAGE + 1;
-    const pct = (idx / TOTAL_SESSION * 100).toFixed(1);
-
-    if (pageNumDisp) pageNumDisp.textContent = p;
-    if (statPage) statPage.textContent = p;
-    if (sbarFill) sbarFill.style.width = pct + '%';
-    if (sessionLabel) sessionLabel.textContent = `${idx} / ${TOTAL_SESSION}`;
-
-    if (ringCircle) {
-      const dash = (idx / TOTAL_SESSION * CIRC).toFixed(2);
-      ringCircle.style.strokeDasharray = `${dash} ${CIRC}`;
-    }
-
-    if (ringText) ringText.textContent = idx;
-
-    if (btnPrev) {
-      btnPrev.disabled = p <= START_PAGE;
-      btnPrev.onclick = () => loadPage(p - 1);
-    }
-
-    if (btnNext) {
-      btnNext.disabled = p >= END_PAGE;
-      btnNext.onclick = () => loadPage(p + 1);
-    }
-  }
-
-  function prefetch(p) {
-    [p + 1, p + 2].forEach(n => {
-      if (n <= END_PAGE && !cache[n]) {
-        fetch(pageApiUrl(n))
-          .then(r => r.json())
-          .then(d => { if (d.image) cache[n] = d.image; })
-          .catch(() => {});
-      }
-    });
-  }
-
-  function changeZoom(delta) {
-    zoomLevel = Math.max(50, Math.min(250, zoomLevel + delta));
-    pageImg.style.transform = `scale(${zoomLevel / 100})`;
-    if (zoomLabel) zoomLabel.textContent = zoomLevel + '%';
-  }
-
-  function resetZoom() {
-    zoomLevel = 100;
-    pageImg.style.transform = 'scale(1)';
-    if (zoomLabel) zoomLabel.textContent = '100%';
-  }
-
-  function buildThumbs() {
-    for (let p = START_PAGE; p <= END_PAGE; p++) {
-      const div = document.createElement('div');
-      div.className = 'page-thumb';
-      div.dataset.page = p;
-      div.onclick = () => loadPage(p);
-      div.innerHTML = `<span>p.${p}</span>`;
-      thumbGrid.appendChild(div);
-    }
-  }
-
-  function updateThumb(p, b64) {
-    // optional
-  }
-
-  document.addEventListener('keydown', e => {
-    if (e.key === 'ArrowLeft') loadPage(currentPage - 1);
-    if (e.key === 'ArrowRight') loadPage(currentPage + 1);
+  // Thumbnail highlight
+  document.querySelectorAll('.page-thumb').forEach(t => {
+    t.classList.toggle('active', parseInt(t.dataset.page) === p);
+    if (t.classList.contains('active')) t.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
+}
 
-  // ── INIT ───────────────────────────────────────────────────────────────
-  buildThumbs();
-  loadPage(currentPage);
+// ── Prefetch next 2 pages ─────────────────────────────────────────────────────
+function prefetch(p) {
+  [p + 1, p + 2].forEach(n => {
+    if (n <= END_PAGE && !cache[n]) {
+      fetch(pageApiUrl(n)).then(r => r.json()).then(d => { if (d.image) cache[n] = d.image; }).catch(() => {});
+    }
+  });
+}
 
-})();
+// ── Zoom ──────────────────────────────────────────────────────────────────────
+function changeZoom(delta) {
+  zoomLevel = Math.max(50, Math.min(250, zoomLevel + delta));
+  pageImg.style.transform = `scale(${zoomLevel / 100})`;
+  if (zoomLabel) zoomLabel.textContent = zoomLevel + '%';
+}
+function resetZoom() {
+  zoomLevel = 100;
+  pageImg.style.transform = 'scale(1)';
+  if (zoomLabel) zoomLabel.textContent = '100%';
+}
+
+// ── Thumbnail grid ────────────────────────────────────────────────────────────
+function buildThumbs() {
+  for (let p = START_PAGE; p <= END_PAGE; p++) {
+    const div = document.createElement('div');
+    div.className = 'page-thumb' + (p === currentPage ? ' active' : '');
+    div.dataset.page = p;
+    div.title = `Page ${p}`;
+    div.onclick = () => loadPage(p);
+    div.innerHTML = `<img class="page-thumb-mini-img" id="mini-${p}" /><span class="page-thumb-label">p.${p}</span>`;
+    thumbGrid.appendChild(div);
+  }
+}
+
+function updateThumb(p, b64) {
+  const img = document.getElementById(`mini-${p}`);
+  if (img && !img.classList.contains('loaded')) {
+    img.src = 'data:image/png;base64,' + b64;
+    img.classList.add('loaded');
+  }
+}
+
+// ── Keyboard nav ─────────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')    { e.preventDefault(); loadPage(currentPage - 1); }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown')  { e.preventDefault(); loadPage(currentPage + 1); }
+  if (e.key === '+' || e.key === '=') changeZoom(10);
+  if (e.key === '-')                  changeZoom(-10);
+  if (e.key === '0')                  resetZoom();
+});
+
+// ── Init ─────────────────────────────────────────────────────────────────────
+buildThumbs();
+// Initialise SVG ring at correct position
+if (ringCircle) {
+  const idx0 = currentPage - START_PAGE + 1;
+  ringCircle.style.strokeDasharray = `${(idx0 / TOTAL_SESSION * CIRC).toFixed(2)} ${CIRC}`;
+}
+loadPage(currentPage);
 </script>
 {% endblock %}

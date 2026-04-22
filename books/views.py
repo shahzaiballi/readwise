@@ -14,7 +14,7 @@ from .forms import BookUploadForm, ReadingSettingsForm, UserRegisterForm
 from .utils import process_book_async
 
 
-# ─── Auth Views ──────────────────────────────────────────────────────────────
+# ─── Auth ────────────────────────────────────────────────────────────────────
 
 def register_view(request):
     if request.user.is_authenticated:
@@ -82,10 +82,8 @@ def dashboard(request):
             completed_items.append({'book': book, 'progress': progress})
         else:
             today_start = progress.current_page + 1
-            today_end = min(progress.current_page + pages_per_day, book.total_pages)
-            today_log = DailyLog.objects.filter(user=user, book=book, date=date.today()).first()
-            days_remaining = progress.get_days_remaining(pages_per_day)
-            expected_end = progress.get_expected_end_date(pages_per_day)
+            today_end   = min(progress.current_page + pages_per_day, book.total_pages)
+            today_log   = DailyLog.objects.filter(user=user, book=book, date=date.today()).first()
 
             active_items.append({
                 'book': book,
@@ -93,16 +91,15 @@ def dashboard(request):
                 'today_start': today_start,
                 'today_end': today_end,
                 'today_log': today_log,
-                'days_remaining': days_remaining,
-                'expected_end': expected_end,
+                'days_remaining': progress.get_days_remaining(pages_per_day),
+                'expected_end': progress.get_expected_end_date(pages_per_day),
                 'processing': False,
             })
 
-    recent_logs = DailyLog.objects.filter(user=user).select_related('book')[:8]
+    recent_logs      = DailyLog.objects.filter(user=user).select_related('book')[:8]
     total_pages_read = DailyLog.objects.filter(user=user).aggregate(t=Sum('pages_read'))['t'] or 0
-    streak = _calculate_streak(user)
 
-    context = {
+    return render(request, 'books/dashboard.html', {
         'active_items': active_items,
         'completed_items': completed_items,
         'recent_logs': recent_logs,
@@ -111,25 +108,20 @@ def dashboard(request):
         'total_books': books.count(),
         'completed_count': len(completed_items),
         'total_pages_read': total_pages_read,
-        'streak': streak,
+        'streak': _calculate_streak(user),
         'today': date.today(),
-    }
-    return render(request, 'books/dashboard.html', context)
+    })
 
 
 def _calculate_streak(user):
-    streak = 0
-    current = date.today()
-    while True:
-        if DailyLog.objects.filter(user=user, date=current, pages_read__gt=0).exists():
-            streak += 1
-            current -= timedelta(days=1)
-        else:
-            break
+    streak, current = 0, date.today()
+    while DailyLog.objects.filter(user=user, date=current, pages_read__gt=0).exists():
+        streak += 1
+        current -= timedelta(days=1)
     return streak
 
 
-# ─── Book Upload ─────────────────────────────────────────────────────────────
+# ─── Upload ──────────────────────────────────────────────────────────────────
 
 @login_required
 def upload_book(request):
@@ -161,12 +153,8 @@ def book_detail(request, pk):
         rs = None
         pages_per_day = 20
 
-    progress = None
-    chapters_with_status = []
-    today_chunk = None
-    days_remaining = None
-    expected_end = None
-    today_log = None
+    progress = chapters_with_status = today_chunk = days_remaining = expected_end = today_log = None
+    chart_dates, chart_pages = [], []
 
     if book.status == 'ready':
         progress, _ = BookProgress.objects.get_or_create(
@@ -175,15 +163,16 @@ def book_detail(request, pk):
 
         if not progress.is_completed:
             t_start = progress.current_page + 1
-            t_end = min(progress.current_page + pages_per_day, book.total_pages)
-            today_chunk = {'start': t_start, 'end': t_end, 'pages': max(0, t_end - t_start + 1)}
+            t_end   = min(progress.current_page + pages_per_day, book.total_pages)
+            today_chunk   = {'start': t_start, 'end': t_end, 'pages': max(0, t_end - t_start + 1)}
             days_remaining = progress.get_days_remaining(pages_per_day)
-            expected_end = progress.get_expected_end_date(pages_per_day)
+            expected_end   = progress.get_expected_end_date(pages_per_day)
 
         today_log = DailyLog.objects.filter(
             user=request.user, book=book, date=date.today()
         ).first()
 
+        chapters_with_status = []
         for chapter in book.chapters.all():
             if progress.current_page >= chapter.end_page:
                 status = 'completed'
@@ -193,17 +182,13 @@ def book_detail(request, pk):
                 status = 'unread'
             chapters_with_status.append({'chapter': chapter, 'status': status})
 
-    # Last 30 days chart data
-    chart_dates, chart_pages = [], []
     for i in range(29, -1, -1):
-        d = date.today() - timedelta(days=i)
+        d   = date.today() - timedelta(days=i)
         log = DailyLog.objects.filter(user=request.user, book=book, date=d).first()
         chart_dates.append(d.strftime('%b %d'))
         chart_pages.append(log.pages_read if log else 0)
 
-    logs = DailyLog.objects.filter(user=request.user, book=book)[:15]
-
-    context = {
+    return render(request, 'books/book_detail.html', {
         'book': book,
         'progress': progress,
         'chapters_with_status': chapters_with_status,
@@ -211,19 +196,17 @@ def book_detail(request, pk):
         'days_remaining': days_remaining,
         'expected_end': expected_end,
         'pages_per_day': pages_per_day,
-        'logs': logs,
+        'logs': DailyLog.objects.filter(user=request.user, book=book)[:15],
         'today_log': today_log,
         'chart_dates': json.dumps(chart_dates),
         'chart_pages': json.dumps(chart_pages),
         'reading_settings': rs,
         'today': date.today(),
-    }
-    return render(request, 'books/book_detail.html', context)
+    })
 
 
 @login_required
 def check_book_status(request, pk):
-    """AJAX endpoint for polling book processing status."""
     book = get_object_or_404(Book, pk=pk, user=request.user)
     return JsonResponse({
         'status': book.status,
@@ -257,16 +240,15 @@ def log_progress(request, pk):
         except ValueError:
             end_page = progress.current_page
 
-        end_page = max(progress.current_page, min(end_page, book.total_pages))
-        start_page = progress.current_page + 1
+        end_page   = max(progress.current_page, min(end_page, book.total_pages))
         pages_read = end_page - progress.current_page
-        notes = request.POST.get('notes', '').strip()
+        notes      = request.POST.get('notes', '').strip()
 
         if pages_read > 0:
             DailyLog.objects.update_or_create(
                 user=request.user, book=book, date=date.today(),
                 defaults={
-                    'start_page': start_page,
+                    'start_page': progress.current_page + 1,
                     'end_page': end_page,
                     'pages_read': pages_read,
                     'notes': notes,
@@ -285,18 +267,15 @@ def log_progress(request, pk):
 
         return redirect('books:book_detail', pk=pk)
 
-    today_start = progress.current_page + 1
     today_end = min(progress.current_page + pages_per_day, book.total_pages)
-
-    context = {
+    return render(request, 'books/log_progress.html', {
         'book': book,
         'progress': progress,
         'today_log': today_log,
         'pages_per_day': pages_per_day,
-        'today_start': today_start,
+        'today_start': progress.current_page + 1,
         'today_end': today_end,
-    }
-    return render(request, 'books/log_progress.html', context)
+    })
 
 
 # ─── Reading Settings ────────────────────────────────────────────────────────
@@ -329,34 +308,36 @@ def reading_settings(request):
 
 @login_required
 def progress_history(request):
-    user = request.user
-    logs = DailyLog.objects.filter(user=user).select_related('book').order_by('-date')
+    user  = request.user
+    logs  = DailyLog.objects.filter(user=user).select_related('book').order_by('-date')
+    today = date.today()
 
-    week_ago = date.today() - timedelta(days=7)
     weekly_pages = DailyLog.objects.filter(
-        user=user, date__gte=week_ago
+        user=user, date__gte=today - timedelta(days=7)
     ).aggregate(t=Sum('pages_read'))['t'] or 0
 
-    total_pages_read = DailyLog.objects.filter(user=user).aggregate(t=Sum('pages_read'))['t'] or 0
+    total_pages_read = DailyLog.objects.filter(user=user).aggregate(
+        t=Sum('pages_read')
+    )['t'] or 0
 
     chart_dates, chart_pages = [], []
     for i in range(29, -1, -1):
-        d = date.today() - timedelta(days=i)
-        day_pages = DailyLog.objects.filter(user=user, date=d).aggregate(
-            t=Sum('pages_read')
-        )['t'] or 0
+        d = today - timedelta(days=i)
         chart_dates.append(d.strftime('%b %d'))
-        chart_pages.append(day_pages)
+        chart_pages.append(
+            DailyLog.objects.filter(user=user, date=d).aggregate(
+                t=Sum('pages_read')
+            )['t'] or 0
+        )
 
-    context = {
+    return render(request, 'books/progress_history.html', {
         'logs': logs,
         'weekly_pages': weekly_pages,
         'total_pages_read': total_pages_read,
         'chart_dates': json.dumps(chart_dates),
         'chart_pages': json.dumps(chart_pages),
         'streak': _calculate_streak(user),
-    }
-    return render(request, 'books/progress_history.html', context)
+    })
 
 
 # ─── Delete Book ──────────────────────────────────────────────────────────────
@@ -374,11 +355,12 @@ def delete_book(request, pk):
         messages.success(request, f'"{title}" has been deleted.')
         return redirect('books:dashboard')
     return render(request, 'books/delete_confirm.html', {'book': book})
+
+
 # ─── PDF Reader ───────────────────────────────────────────────────────────────
 
 @login_required
 def read_book(request, pk):
-    """PDF reader — shows today's allowed pages rendered as images."""
     book = get_object_or_404(Book, pk=pk, user=request.user, status='ready')
     progress, _ = BookProgress.objects.get_or_create(
         user=request.user, book=book, defaults={'current_page': 0}
@@ -389,20 +371,18 @@ def read_book(request, pk):
     except ReadingSettings.DoesNotExist:
         pages_per_day = 20
 
-    # Determine today's reading range
     start_page = progress.current_page + 1
-    end_page = min(progress.current_page + pages_per_day, book.total_pages)
+    end_page   = min(progress.current_page + pages_per_day, book.total_pages)
 
-    # Allow ?page=N to jump within today's range
     try:
         current_page = int(request.GET.get('page', start_page))
     except ValueError:
         current_page = start_page
 
-    # Clamp to today's allowed range
     current_page = max(start_page, min(current_page, end_page))
+    total_in_session = end_page - start_page + 1
 
-    context = {
+    return render(request, 'books/reader.html', {
         'book': book,
         'progress': progress,
         'start_page': start_page,
@@ -411,18 +391,13 @@ def read_book(request, pk):
         'pages_per_day': pages_per_day,
         'prev_page': current_page - 1 if current_page > start_page else None,
         'next_page': current_page + 1 if current_page < end_page else None,
-        'total_in_session': end_page - start_page + 1,
+        'total_in_session': total_in_session,
         'page_in_session': current_page - start_page + 1,
-    }
-    return render(request, 'books/reader.html', context)
+    })
 
 
 @login_required
 def reader_page_image(request, pk, page_number):
-    """AJAX endpoint: returns a single PDF page as a base64 PNG image."""
-    from django.http import JsonResponse
-    from .utils import extract_page_as_image
-
     book = get_object_or_404(Book, pk=pk, user=request.user, status='ready')
     progress, _ = BookProgress.objects.get_or_create(
         user=request.user, book=book, defaults={'current_page': 0}
@@ -434,13 +409,14 @@ def reader_page_image(request, pk, page_number):
         pages_per_day = 20
 
     allowed_start = progress.current_page + 1
-    allowed_end = min(progress.current_page + pages_per_day, book.total_pages)
+    allowed_end   = min(progress.current_page + pages_per_day, book.total_pages)
 
-    # Security: only serve pages in today's allowed range
     if not (allowed_start <= page_number <= allowed_end):
         return JsonResponse({'error': 'Page not in today\'s reading range'}, status=403)
 
+    from .utils import extract_page_as_image
     image_b64 = extract_page_as_image(book.file.path, page_number, dpi=150)
+
     if image_b64 is None:
         return JsonResponse({'error': 'Could not render page'}, status=500)
 
